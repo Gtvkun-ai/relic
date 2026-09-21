@@ -34,7 +34,7 @@ catalog.CatalogProducts
 catalog.CatalogProducts.ProductReference
 ```
 
-## Hướng dự kiến khi các module còn lại được implement
+## Hướng tổng thể (Cart đã implement ở V4; Ordering/Payment/Notification còn dự kiến)
 
 ```text
                      ┌──────────────┐
@@ -53,7 +53,7 @@ catalog.CatalogProducts.ProductReference
 └──────────────┘          reserve/commit/event
 ```
 
-Mũi tên ngoài `Inventory -> Catalog` vẫn chỉ là **hướng dự kiến**. Khi code thật xuất hiện, `ModularArchitectureTest` là nguồn sự thật cuối cùng.
+Các mũi tên sang Ordering/Payment/Notification vẫn là **hướng dự kiến**. `Inventory -> Catalog` và `Cart -> Identity/Catalog` đã là dependency thật; `ModularArchitectureTest` là nguồn sự thật cuối cùng.
 
 
 ## V3 identity public surface
@@ -69,4 +69,31 @@ identity
     └── infrastructure
 ```
 
-Cart/Ordering được phép phụ thuộc `identity` public API ở phase sau; không được import `identity.domain.UserAccount` hay repository.
+Cart đã phụ thuộc `identity` public API ở V4; Ordering sẽ làm tương tự ở phase sau. Cả hai không được import `identity.domain.UserAccount` hay repository.
+
+## V4 — Cart dependency thật
+
+```text
+┌──────────────┐          ┌──────────────┐
+│   Identity   │          │   Catalog    │
+│ public:      │          │ public:      │
+│ IdentityCtx  │          │ CatalogProducts
+└──────┬───────┘          └──────┬───────┘
+       │ ownerId                  │ sellable snapshot
+       └────────────┬─────────────┘
+                    ▼
+             ┌──────────────┐
+             │     Cart     │
+             │ owner-scoped │
+             │ @Version     │
+             └──────────────┘
+```
+
+`Cart` khai báo:
+
+```text
+allowedDependencies = identity, catalog
+```
+
+Nó không import `UserAccount`, `Product`, repository nội bộ hay Inventory repository.
+Cart cũng chưa gọi Inventory vì add-to-cart không phải stock reservation.

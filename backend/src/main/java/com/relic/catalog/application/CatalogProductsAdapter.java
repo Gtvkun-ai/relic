@@ -10,7 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Adapter biến model nội bộ của Catalog thành contract công khai tối thiểu.
+ * Adapter biến model nội bộ của Catalog thành các contract công khai nhỏ.
  *
  * <p>Class cố ý package-private: module khác chỉ được inject {@link CatalogProducts},
  * không được gọi thẳng adapter/repository.</p>
@@ -32,6 +32,18 @@ class CatalogProductsAdapter implements CatalogProducts {
                         product.getId(),
                         product.isLimitedEdition(),
                         product.getEditionSize()
+                ));
+    }
+
+    @Override
+    public Optional<SellableProduct> findSellableProduct(UUID productId) {
+        return productRepository.findByIdAndStatus(productId, ProductStatus.ACTIVE)
+                .map(product -> new SellableProduct(
+                        product.getId(),
+                        product.getSlug(),
+                        product.getName(),
+                        product.getPrice(),
+                        product.getCurrency()
                 ));
     }
 }

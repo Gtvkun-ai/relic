@@ -8,8 +8,8 @@ RELIC dùng **modular monolith**: một Spring Boot application, một PostgreSQ
 com.relic
 ├── catalog        # V1: product/collection + public product reference contract
 ├── inventory      # V2: stock/reservation counters + optimistic locking
-├── identity       # boundary đã khai báo, chưa implement
-├── cart           # boundary đã khai báo, chưa implement
+├── identity       # V3: account + JWT + RBAC + IdentityContext
+├── cart           # V4: owner-scoped cart + price snapshot + optimistic lock
 ├── ordering       # boundary đã khai báo, chưa implement
 ├── payment        # boundary đã khai báo, chưa implement
 └── notification   # boundary đã khai báo, chưa implement
@@ -99,7 +99,7 @@ Filter `products`:
 - `size` (1..48)
 - `sort`: `NEWEST`, `PRICE_ASC`, `PRICE_DESC`, `NAME_ASC`
 
-V2 bổ sung `CatalogProducts` làm contract nhỏ cho module nội bộ. Contract chỉ expose `id`, `limitedEdition`, `editionSize`; JPA entity không thoát khỏi Catalog.
+V2 bổ sung `CatalogProducts` làm public contract nội bộ. Inventory dùng `ProductReference` tối thiểu (`id`, edition metadata); V4 bổ sung `SellableProduct` cho Cart với slug/name/price/currency. JPA entity vẫn không thoát khỏi Catalog.
 
 ## 5. Inventory V2
 
@@ -207,14 +207,12 @@ Nó không có quyền phụ thuộc Cart/Ordering/Payment.
 
 ## 8. Thứ tự triển khai sau V2
 
-1. Identity + authentication/RBAC.
-2. Cart gắn với customer.
-3. Inventory reservation identity + expiry/TTL.
-4. Ordering + price snapshot + state transitions.
-5. Domain event nội bộ giữa Ordering / Inventory / Notification.
-6. Persistent event publication / RabbitMQ khi có async use-case thật.
-7. Redis khi catalog/query có cache use-case đo được.
-8. Batch/JasperReports cho import/report/invoice.
+1. Inventory reservation identity + expiry/TTL ở checkout.
+2. Ordering + price snapshot + state transitions.
+3. Domain event nội bộ giữa Ordering / Inventory / Notification.
+4. Persistent event publication / RabbitMQ khi có async use-case thật.
+5. Redis khi catalog/query có cache use-case đo được.
+6. Batch/JasperReports cho import/report/invoice.
 
 Không tách microservice trước khi modular monolith đã có boundary và luồng nghiệp vụ đủ trưởng thành.
 
@@ -244,3 +242,72 @@ RBAC hai lớp:
 - service layer: `@PreAuthorize`, ví dụ admin account listing.
 
 `IdentityContext` cố ý che Spring Security khỏi domain module khác để ownership không bị framework coupling.
+
+## V4 — Cart + ownership
+
+Cart giờ là business module thật và phụ thuộc đúng hai public contract:
+
+```text
+IdentityContext ─────┐
+                     ├──> Cart
+CatalogProducts ─────┘
+```
+
+Cart **không** phụ thuộc Inventory. Thêm sản phẩm vào giỏ chỉ thể hiện ý định mua; chưa giữ stock.
+Reservation sẽ xuất hiện ở checkout/Ordering để tránh người dùng giữ hàng chỉ bằng cách bỏ vào cart.
+
+### Ownership
+
+Owner không bao giờ lấy từ request body/path:
+
+```text
+Bearer JWT
+   ↓
+IdentityContext.requireCurrentActor()
+   ↓
+ownerId
+   ↓
+find cart by ownerId + ACTIVE
+```
+
+Vì vậy API không có endpoint dạng `/users/{userId}/cart`; client không có trường `ownerId` để sửa thành account khác.
+
+### Cart aggregate
+
+```text
+carts
+├── id
+├── owner_id
+├── status
+├── version          # optimistic lock token
+├── created_at
+└── updated_at
+
+cart_items
+├── id
+├── cart_id
+├── product_id
+├── product_slug     # snapshot
+├── product_name     # snapshot
+├── unit_price       # snapshot tạm thời
+├── currency
+└── quantity
+```
+
+`Cart` là aggregate root. Item mutation luôn đi qua Cart để `@Version` bảo vệ lost update giữa hai request cùng sửa một giỏ.
+Database còn có partial unique index bảo đảm mỗi owner chỉ có tối đa một `ACTIVE` cart.
+
+### Price snapshot không phải Order price
+
+V4 snapshot tên/slug/giá khi add hoặc update quantity để cart có read-model ổn định.
+Đây **không phải giá giao dịch cuối cùng**. V5 Ordering phải hỏi Catalog lại trước checkout và chụp price snapshot riêng vào Order.
+
+### API V4
+
+- `GET /api/v1/cart`
+- `POST /api/v1/cart/items`
+- `PUT /api/v1/cart/items/{productId}`
+- `DELETE /api/v1/cart/items/{productId}`
+- `DELETE /api/v1/cart`
+
+Tất cả endpoint Cart yêu cầu `CUSTOMER` qua method security.
