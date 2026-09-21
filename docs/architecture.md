@@ -10,7 +10,7 @@ com.relic
 ├── inventory      # V2: stock/reservation counters + optimistic locking
 ├── identity       # V3: account + JWT + RBAC + IdentityContext
 ├── cart           # V4: owner-scoped cart + price snapshot + optimistic lock
-├── ordering       # boundary đã khai báo, chưa implement
+├── ordering       # V5: atomic checkout + transaction snapshot + order state machine
 ├── payment        # boundary đã khai báo, chưa implement
 └── notification   # boundary đã khai báo, chưa implement
 ```
@@ -311,3 +311,25 @@ V4 snapshot tên/slug/giá khi add hoặc update quantity để cart có read-mo
 - `DELETE /api/v1/cart`
 
 Tất cả endpoint Cart yêu cầu `CUSTOMER` qua method security.
+
+
+## V5 — Ordering / atomic checkout
+
+Ordering giờ là module thật. Checkout là một transaction xuyên public contract của Identity, Cart, Catalog và Inventory.
+
+```text
+CUSTOMER JWT
+   ↓ IdentityContext
+ACTIVE Cart
+   ↓ Catalog revalidate
+Inventory.reserve(all lines)
+   ↓
+Order(PENDING_CONFIRMATION)
+   ↓
+Cart CHECKED_OUT
+   ↓
+COMMIT
+```
+
+Nếu bất kỳ bước nào fail thì transaction rollback toàn bộ. Order giữ snapshot giao dịch độc lập với Catalog.
+`confirm` (MERCHANT/ADMIN) gọi Inventory.commit; `cancel` gọi Inventory.release.

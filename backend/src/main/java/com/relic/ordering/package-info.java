@@ -1,3 +1,11 @@
-/** Ordering sở hữu vòng đời đơn hàng và state transition của order. */
-@org.springframework.modulith.ApplicationModule(displayName = "Ordering")
+/**
+ * Ordering sở hữu checkout orchestration, snapshot giao dịch và vòng đời order.
+ *
+ * <p>Ordering chỉ gọi public contract của Identity, Cart, Catalog và Inventory. Nó không được import
+ * entity/repository implementation của các module đó.</p>
+ */
+@org.springframework.modulith.ApplicationModule(
+        displayName = "Ordering",
+        allowedDependencies = {"identity", "cart", "catalog", "inventory"}
+)
 package com.relic.ordering;

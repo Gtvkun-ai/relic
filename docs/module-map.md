@@ -97,3 +97,19 @@ allowedDependencies = identity, catalog
 
 Nó không import `UserAccount`, `Product`, repository nội bộ hay Inventory repository.
 Cart cũng chưa gọi Inventory vì add-to-cart không phải stock reservation.
+
+
+## V5 — Ordering dependency thật
+
+```text
+IdentityContext ───────┐
+CartOperations ────────┤
+CatalogProducts ───────┼──> Ordering
+InventoryOperations ───┘       │
+                               ├─ reserve -> PENDING_CONFIRMATION
+                               ├─ confirm -> commit stock
+                               └─ cancel  -> release stock
+```
+
+Ordering khai báo `allowedDependencies = identity, cart, catalog, inventory` và chỉ dùng public contract ở package gốc.
+`orders.source_cart_id` unique + `Cart.@Version` + `InventoryItem.@Version` tạo hàng rào chống double checkout/oversell.

@@ -13,4 +13,7 @@ public interface CartRepository extends JpaRepository<Cart, UUID> {
     /** Fetch items cùng cart để mapping response không phụ thuộc OpenEntityManagerInView. */
     @EntityGraph(attributePaths = "items")
     Optional<Cart> findByOwnerIdAndStatus(UUID ownerId, CartStatus status);
+
+    @EntityGraph(attributePaths = "items")
+    Optional<Cart> findByIdAndOwnerIdAndStatus(UUID id, UUID ownerId, CartStatus status);
 }

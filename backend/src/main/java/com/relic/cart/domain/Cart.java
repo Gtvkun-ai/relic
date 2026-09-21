@@ -98,6 +98,19 @@ public class Cart {
         }
     }
 
+    /**
+     * Chốt cart sau khi Ordering đã tạo order và reserve stock thành công.
+     * Cart rỗng không thể checkout vì không tạo ra giao dịch có ý nghĩa.
+     */
+    public void checkout() {
+        requireActive();
+        if (items.isEmpty()) {
+            throw new IllegalStateException("Empty cart cannot be checked out");
+        }
+        status = CartStatus.CHECKED_OUT;
+        touch();
+    }
+
     private CartItem requireItem(UUID productId) {
         var item = findItem(productId);
         if (item == null) {
