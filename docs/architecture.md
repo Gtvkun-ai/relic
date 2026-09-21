@@ -6,9 +6,9 @@ RELIC dùng **modular monolith**: một Spring Boot application, một PostgreSQ
 
 ```text
 com.relic
-├── catalog        # đã có vertical slice thật
+├── catalog        # V1: product/collection + public product reference contract
+├── inventory      # V2: stock/reservation counters + optimistic locking
 ├── identity       # boundary đã khai báo, chưa implement
-├── inventory      # boundary đã khai báo, chưa implement
 ├── cart           # boundary đã khai báo, chưa implement
 ├── ordering       # boundary đã khai báo, chưa implement
 ├── payment        # boundary đã khai báo, chưa implement
@@ -23,18 +23,29 @@ Mỗi module khi bắt đầu có code nên đi theo cấu trúc tối thiểu:
 
 ```text
 <module>/
-├── api/             # HTTP adapter (vẫn là internal package theo Spring Modulith)
+├── api/             # HTTP adapter; không tự động là public API giữa module
 ├── application/     # use case / orchestration
 ├── domain/          # entity, value object, business invariant
 └── infrastructure/  # JPA repository, adapter kỹ thuật
 ```
 
-Đây là guideline, không phải luật phải tạo đủ bốn folder dù module chưa cần. Không tạo abstraction chỉ để "đẹp kiến trúc". Nếu module cần API cho **module khác gọi**, đặt contract ở package gốc của module hoặc khai báo `@NamedInterface`; đừng mặc định coi subpackage `api` là public chỉ vì tên của nó.
+Public contract cho **module khác** nằm ở package gốc của module hoặc một `@NamedInterface` được khai báo rõ.
+
+Ví dụ V2:
+
+```text
+com.relic.catalog.CatalogProducts       # public module contract
+com.relic.catalog.application.*         # internal
+com.relic.catalog.domain.*              # internal
+com.relic.catalog.infrastructure.*      # internal
+```
+
+Inventory được phép phụ thuộc `catalog`, nhưng chỉ qua `CatalogProducts`. Spring Modulith architecture test sẽ fail nếu Inventory import `Product`, `ProductRepository` hoặc implementation nội bộ khác của Catalog.
 
 ### Boundary quan trọng
 
 - `catalog`: mô tả thứ đang bán; không sở hữu stock.
-- `inventory`: stock, reservation, chống oversell.
+- `inventory`: stock, reservation counters, chống oversell.
 - `cart`: ý định mua tạm thời của customer.
 - `ordering`: snapshot giao dịch và vòng đời order.
 - `payment`: adapter/payment state, không điều khiển order bằng cách sửa DB trực tiếp.
@@ -46,12 +57,19 @@ Hiện vẫn dùng một PostgreSQL schema vật lý. Ownership là **logic theo
 
 - Flyway là nguồn sự thật của schema.
 - Hibernate dùng `ddl-auto=validate`, không tự tạo/sửa bảng.
-- Migration chỉ chứa schema/reference data thật sự ổn định.
+- `V1__create_catalog_schema.sql` thuộc Catalog.
+- `V2__create_inventory_schema.sql` thuộc Inventory.
 - Demo data local được seed bằng component `@Profile("local")`, không nhét vào migration production.
 
-## 4. Catalog vertical slice V1
+### Vì sao `inventory_items.product_id` chưa có FK sang `products`?
 
-Luồng đọc hiện tại:
+V2 cố ý coi `product_id` là opaque UUID và xác nhận product qua public `CatalogProducts` contract. Mục tiêu là giữ dependency module ở code rõ ràng, thay vì để Inventory âm thầm đọc bảng Catalog.
+
+Trade-off: database không tự ngăn orphan inventory nếu product bị hard-delete. RELIC hiện nên **archive product thay vì hard-delete**. Nếu sau này nhóm quyết định ưu tiên referential integrity vật lý hơn khả năng tách module, có thể thêm FK bằng ADR/migration riêng.
+
+## 4. Catalog vertical slice
+
+Luồng đọc:
 
 ```text
 HTTP GET /api/v1/products
@@ -81,20 +99,148 @@ Filter `products`:
 - `size` (1..48)
 - `sort`: `NEWEST`, `PRICE_ASC`, `PRICE_DESC`, `NAME_ASC`
 
-## 5. Hàng rào kiến trúc
+V2 bổ sung `CatalogProducts` làm contract nhỏ cho module nội bộ. Contract chỉ expose `id`, `limitedEdition`, `editionSize`; JPA entity không thoát khỏi Catalog.
+
+## 5. Inventory V2
+
+Bảng:
+
+```text
+inventory_items
+├── id
+├── product_id        unique
+├── on_hand
+├── reserved
+├── version            optimistic lock token
+├── created_at
+└── updated_at
+```
+
+Invariant:
+
+```text
+on_hand >= 0
+reserved >= 0
+reserved <= on_hand
+available = on_hand - reserved
+```
+
+Ý nghĩa thao tác:
+
+```text
+reserve(q)  -> reserved += q
+release(q)  -> reserved -= q
+commit(q)   -> reserved -= q; on_hand -= q
+```
+
+V2 chưa tạo reservation entity/token/TTL. Đây là counter-level foundation để chứng minh concurrency đúng trước. Khi Cart/Ordering xuất hiện, reservation identity + expiry sẽ là phase riêng.
+
+### Anti-oversell
+
+`InventoryItem.version` dùng JPA `@Version`.
+
+Hai transaction cùng đọc:
+
+```text
+stock = 1, reserved = 0, version = 0
+```
+
+cùng reserve 1. Transaction thắng UPDATE version `0 -> 1`; transaction còn lại UPDATE với `where version = 0` và bị optimistic-lock reject. Không có lost update và `reserved` không thể thành 2.
+
+Database còn có check constraint `reserved <= on_hand` làm hàng rào cuối cùng.
+
+## 6. Integration-test baseline
+
+V2 thêm Testcontainers PostgreSQL thay cho H2/mock database.
+
+```text
+JUnit / @ApplicationModuleTest
+        ↓
+Spring Boot @ServiceConnection
+        ↓
+postgres:17-alpine
+        ↓
+Flyway V1 + V2
+        ↓
+Hibernate ddl-auto=validate
+        ↓
+real repository/query/transaction
+```
+
+`PostgresTestcontainersConfiguration` dùng đúng PostgreSQL 17 như `infra/docker-compose.yml`.
+
+### Catalog integration test chứng minh
+
+- container thật chạy PostgreSQL 17;
+- Flyway V1 và V2 đã apply;
+- Hibernate mapping hợp schema;
+- JPQL search chạy trên PostgreSQL thật;
+- lazy `ProductCollection` được map đúng trong transaction;
+- public `CatalogProducts` contract không leak entity.
+
+### Inventory integration test chứng minh
+
+- edition limit được enforce;
+- reserve/release/commit giữ invariant;
+- hai buyer tranh một món chỉ có một reservation thắng;
+- deterministic stale-version test ép hai transaction cùng đọc một version rồi xác nhận PostgreSQL/JPA reject update thứ hai.
+
+> Integration tests cần Docker/Podman tương thích Testcontainers. Unit/controller tests không cần database container.
+
+## 7. Hàng rào kiến trúc
 
 `ModularArchitectureTest` gọi `ApplicationModules.verify()`.
 
-Build sẽ fail khi module graph có cycle hoặc code truy cập internal package của module khác trái quy tắc Spring Modulith. Khi bắt đầu có dependency thật giữa các module, bổ sung `allowedDependencies` vào `@ApplicationModule` để siết chặt thêm.
+Build sẽ fail khi:
 
-## 6. Thứ tự triển khai tiếp
+- module graph có cycle;
+- module truy cập internal package của module khác;
+- dependency vượt `allowedDependencies` đã khai báo.
 
-1. Identity + JWT/RBAC.
-2. Inventory + optimistic locking/reservation.
-3. Cart.
-4. Ordering + state transitions.
+Inventory hiện khai báo:
+
+```text
+allowedDependencies = "catalog"
+```
+
+Nó không có quyền phụ thuộc Cart/Ordering/Payment.
+
+## 8. Thứ tự triển khai sau V2
+
+1. Identity + authentication/RBAC.
+2. Cart gắn với customer.
+3. Inventory reservation identity + expiry/TTL.
+4. Ordering + price snapshot + state transitions.
 5. Domain event nội bộ giữa Ordering / Inventory / Notification.
-6. Redis chỉ khi có cache use-case rõ.
-7. RabbitMQ chỉ khi cần externalize async work/event.
+6. Persistent event publication / RabbitMQ khi có async use-case thật.
+7. Redis khi catalog/query có cache use-case đo được.
+8. Batch/JasperReports cho import/report/invoice.
 
 Không tách microservice trước khi modular monolith đã có boundary và luồng nghiệp vụ đủ trưởng thành.
+
+
+## V3 — Identity / Authentication / RBAC
+
+Identity giờ là business module thật, không còn package placeholder.
+
+```text
+POST /api/v1/auth/register ─┐
+POST /api/v1/auth/login    ─┼─> IdentityAuthenticationService
+                            │      ├─> PasswordEncoder
+                            │      ├─> user_accounts / user_account_roles
+                            │      └─> JwtTokenService
+Bearer JWT -----------------┘
+        ↓
+Spring Security Resource Server
+        ↓
+IdentityContext (public module contract)
+        ↓
+Cart / Ordering ở các phase sau
+```
+
+RBAC hai lớp:
+
+- request layer: endpoint public/protected;
+- service layer: `@PreAuthorize`, ví dụ admin account listing.
+
+`IdentityContext` cố ý che Spring Security khỏi domain module khác để ownership không bị framework coupling.

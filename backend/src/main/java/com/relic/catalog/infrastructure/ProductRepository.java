@@ -16,6 +16,8 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
 
     Optional<Product> findBySlugAndStatus(String slug, ProductStatus status);
 
+    Optional<Product> findByIdAndStatus(UUID id, ProductStatus status);
+
     @Query("""
             select p
             from Product p

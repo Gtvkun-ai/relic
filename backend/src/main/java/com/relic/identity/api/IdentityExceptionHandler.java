@@ -1,0 +1,35 @@
+package com.relic.identity.api;
+
+import com.relic.identity.application.IdentityException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.time.Instant;
+
+@RestControllerAdvice(assignableTypes = {IdentityController.class, IdentityAdminController.class})
+public class IdentityExceptionHandler {
+
+    @ExceptionHandler(IdentityException.class)
+    ResponseEntity<ApiError> identityError(IdentityException exception) {
+        var status = switch (exception.getReason()) {
+            case EMAIL_ALREADY_EXISTS -> HttpStatus.CONFLICT;
+            case ACCOUNT_NOT_FOUND -> HttpStatus.NOT_FOUND;
+        };
+        return ResponseEntity.status(status).body(ApiError.of(status, exception.getMessage()));
+    }
+
+    @ExceptionHandler(BadCredentialsException.class)
+    ResponseEntity<ApiError> badCredentials(BadCredentialsException exception) {
+        var status = HttpStatus.UNAUTHORIZED;
+        return ResponseEntity.status(status).body(ApiError.of(status, "Invalid email or password"));
+    }
+
+    public record ApiError(Instant timestamp, int status, String error, String message) {
+        static ApiError of(HttpStatus status, String message) {
+            return new ApiError(Instant.now(), status.value(), status.getReasonPhrase(), message);
+        }
+    }
+}

@@ -29,3 +29,16 @@ spring:
 
 server:
   port: ${PORT:8080}
+
+# RELIC-specific configuration nằm ngoài namespace spring.* để ownership rõ ràng.
+relic:
+  security:
+    jwt:
+      issuer: ${RELIC_JWT_ISSUER:relic-backend}
+      access-token-ttl: ${RELIC_JWT_ACCESS_TOKEN_TTL:PT15M}
+      # Chỉ là secret local-dev. Production bắt buộc override bằng RELIC_JWT_SECRET.
+      secret: ${RELIC_JWT_SECRET:relic-dev-only-hs256-secret-change-this-before-deploy-2026}
+  identity:
+    # Không có admin mặc định. Muốn demo RBAC local thì truyền cả hai env này.
+    bootstrap-admin-email: ${RELIC_BOOTSTRAP_ADMIN_EMAIL:}
+    bootstrap-admin-password: ${RELIC_BOOTSTRAP_ADMIN_PASSWORD:}
