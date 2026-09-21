@@ -1,15 +1,31 @@
 spring:
   application:
     name: relic-backend
+  profiles:
+    # Local là profile mặc định để clone repo xong có thể demo catalog ngay.
+    # Môi trường deploy phải truyền SPRING_PROFILES_ACTIVE rõ ràng.
+    default: local
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/relic}
     username: ${SPRING_DATASOURCE_USERNAME:relic}
     password: ${SPRING_DATASOURCE_PASSWORD:relic_dev_password}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-migration-naming: true
   jpa:
     hibernate:
+      # Flyway sở hữu schema; Hibernate chỉ được quyền kiểm tra schema có đúng entity hay không.
       ddl-auto: validate
     open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  modulith:
+    # Chỉ package có @ApplicationModule mới là business module.
+    # Nhờ vậy config/health/shared infrastructure không bị biến thành module ngoài ý muốn.
+    detection-strategy: explicitly-annotated
 
 server:
   port: ${PORT:8080}
-
