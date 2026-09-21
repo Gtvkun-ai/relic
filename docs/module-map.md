@@ -161,3 +161,50 @@ Catalog ──▶ Inventory ──┘
 
 Mũi tên `Ordering -> Notification` ở đây **không phải Java dependency trực tiếp**. Ordering không biết Notification tồn tại;
 Notification là bên phụ thuộc vào public event contract của Ordering.
+
+## V7 — External integration edge
+
+V7 không tạo Java dependency từ Ordering sang RabbitMQ.
+
+```text
+                    internal contract
+Ordering  ───────────────────────────────▶ Notification
+   │
+   │ publish OrderPlaced/Confirmed/Cancelled
+   ▼
+Spring Modulith Event Publication Registry
+   │
+   │ integration adapter (config layer)
+   ▼
+RabbitMQ exchange: relic.ordering.events.v1
+   │
+   ├── order.placed.v1
+   ├── order.confirmed.v1
+   └── order.cancelled.v1
+```
+
+Wire payload nằm ở `com.relic.integration.amqp.ordering`, không nằm trong domain aggregate.
+
+`ModularArchitectureTest` vẫn chỉ thấy business dependency graph cũ; RabbitMQ là infrastructure edge, không phải business module mới.
+
+
+## V8 — Cache edge không phải business-module dependency
+
+Redis không được thêm thành một ApplicationModule. Nó là infrastructure backing store cho Catalog read model.
+
+```text
+                     public HTTP read
+                           │
+                           ▼
+                    CatalogQueryService
+                      │            │
+                 cache HIT       cache MISS
+                      │            │
+                      ▼            ▼
+                    Redis      PostgreSQL
+
+Cart / Ordering ──▶ CatalogProducts ──▶ PostgreSQL
+                         (không cache)
+```
+
+Điều này giữ business graph của Spring Modulith không đổi: Redis là technical edge bên trong Catalog, tương tự RabbitMQ externalizer là technical edge bên ngoài Ordering event contract.

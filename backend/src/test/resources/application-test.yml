@@ -1,0 +1,13 @@
+spring:
+  cache:
+    # Test suite thường không cần Redis. No-op cache giữ unit/module/integration test deterministic.
+    # CatalogRedisCacheIntegrationTest override property này thành `redis` và cung cấp Redis container thật.
+    type: none
+
+  modulith:
+    events:
+      externalization:
+        # Test suite thông thường không cần RabbitMQ. Nếu để true, mọi integration test publish order event
+        # sẽ cố connect broker và biến một test PostgreSQL thành test distributed không cần thiết.
+        # RabbitExternalizationIntegrationTest bật lại property này và cung cấp RabbitMQ Testcontainer riêng.
+        enabled: false

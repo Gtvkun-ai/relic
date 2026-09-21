@@ -61,6 +61,25 @@
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 
+		<!--
+			V8 - Redis Catalog Cache.
+
+			`spring-boot-starter-cache` bật Spring Cache abstraction; CatalogQueryService chỉ dùng
+			@Cacheable và không biết RedisTemplate/Lettuce. `spring-boot-starter-data-redis` cung cấp
+			Redis connection + RedisCacheManager auto-configuration (Lettuce mặc định).
+
+			Redis chỉ tăng tốc read path công khai. Checkout/Inventory/Order không dùng cache để giữ
+			correctness trên PostgreSQL source of truth.
+		-->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-cache</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-redis</artifactId>
+		</dependency>
+
 		<!-- Migration phải chạy trước Hibernate validate schema. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -89,6 +108,25 @@
 		<dependency>
 			<groupId>org.springframework.modulith</groupId>
 			<artifactId>spring-modulith-starter-jdbc</artifactId>
+		</dependency>
+
+		<!--
+			V7 - RabbitMQ event externalization.
+
+			`spring-modulith-events-amqp` KHÔNG thay thế domain event hay Event Publication Registry.
+			Nó chỉ thêm một transactional event listener hạ tầng để đưa những event được chọn ra broker.
+			Nếu RabbitMQ tạm thời lỗi, publication của listener externalizer vẫn còn trong registry để retry/resubmit.
+
+			Spring AMQP/RabbitMQ được khai báo tách riêng vì Modulith chỉ cung cấp bridge externalization;
+			nó không tự mang RabbitMQ client vào ứng dụng.
+		-->
+		<dependency>
+			<groupId>org.springframework.modulith</groupId>
+			<artifactId>spring-modulith-events-amqp</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-amqp</artifactId>
 		</dependency>
 
 		<dependency>
@@ -140,6 +178,11 @@
 		<dependency>
 			<groupId>org.testcontainers</groupId>
 			<artifactId>testcontainers-postgresql</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-rabbitmq</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

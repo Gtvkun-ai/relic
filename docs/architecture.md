@@ -391,3 +391,81 @@ Notification chỉ được phụ thuộc named interface đó.
 - V6 dùng `eventId` + database UNIQUE + `ON CONFLICT DO NOTHING`.
 
 Xem chi tiết ở `docs/events.md` và ADR-0006.
+
+## V7 — RabbitMQ externalization
+
+V7 thêm asynchronous integration boundary **sau** domain event V6.
+
+```text
+Ordering TX
+   │
+   ├─ core invariant: Cart / Inventory / Order
+   │
+   └─ publish domain event
+          │
+          ├─ Notification local listener
+          │
+          └─ persistent publication -> AMQP externalizer -> RabbitMQ
+```
+
+Producer exchange:
+
+```text
+relic.ordering.events.v1
+```
+
+Domain event được map sang versioned wire message V1 trước khi publish. Vì vậy refactor internal event không mặc định đồng nghĩa breaking public contract.
+
+Local profile declare thêm seminar observer queue để có thể nhìn payload trực tiếp trong RabbitMQ Management UI. Queue này không được coi là production consumer architecture.
+
+Chi tiết failure semantics, idempotency, routing và demo xem `docs/rabbitmq.md`.
+
+
+## V8 — Redis Catalog read cache
+
+V8 cache đúng read path đã tồn tại thay vì cache business state một cách tùy tiện.
+
+```text
+GET /api/v1/products*
+GET /api/v1/collections
+        ↓
+Spring Cache proxy
+   ┌────┴────┐
+   │         │
+ Redis HIT   MISS
+             ↓
+      CatalogQueryService
+             ↓
+         PostgreSQL
+```
+
+Cache namespaces:
+
+```text
+catalog-search-v1       TTL 45s
+catalog-product-v1      TTL 2m
+catalog-collections-v1  TTL 10m
+```
+
+### Correctness boundary
+
+`CatalogProducts` **không được cache ở V8**. Cart/Ordering dùng contract này cho sellable snapshot/revalidation và phải nhìn source of truth.
+
+```text
+UI read path             Transaction verification path
+CatalogQueryService      CatalogProducts
+      │ cache                  │ no cache
+      ▼                        ▼
+    Redis                  PostgreSQL
+```
+
+Vì vậy stale UI cache trong TTL không làm checkout âm thầm chấp nhận stale price/status.
+
+### Failure boundary
+
+Redis dùng fail-open cache error policy: lỗi GET/PUT cache được log rồi request rơi về PostgreSQL.
+Redis không có persistence/volume ở local Compose để nhấn mạnh cache là derived state.
+
+Test suite bình thường dùng `spring.cache.type=none`; chỉ `CatalogRedisCacheIntegrationTest` bật Redis thật bằng Testcontainers.
+
+Chi tiết key canonicalization, TTL, JSON serialization và invalidation roadmap xem `docs/cache.md` + ADR-0008.

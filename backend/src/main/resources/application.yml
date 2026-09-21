@@ -5,6 +5,32 @@ spring:
     # Local là profile mặc định để clone repo xong có thể demo catalog ngay.
     # Môi trường deploy phải truyền SPRING_PROFILES_ACTIVE rõ ràng.
     default: local
+  # V8 - Spring Cache backed by Redis cho read path của Catalog.
+  # Cache name được khai báo trước để typo trong @Cacheable fail sớm thay vì tự tạo cache lạ.
+  cache:
+    type: redis
+    cache-names:
+      - catalog-search-v1
+      - catalog-product-v1
+      - catalog-collections-v1
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:relic_dev_cache_password}
+      database: ${REDIS_DATABASE:0}
+
+      # Cache outage không được treo public request quá lâu. CacheErrorHandler của Catalog fail-open,
+      # nên timeout ngắn giúp request rơi về PostgreSQL nhanh hơn khi Redis local/network có vấn đề.
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:500ms}
+      timeout: ${REDIS_READ_TIMEOUT:750ms}
+
+      # RELIC không dùng Spring Data Redis repositories; chỉ dùng RedisCacheManager. Tắt repository
+      # scan để intent rõ ràng và tránh tạo thêm abstraction persistence không cần thiết.
+      repositories:
+        enabled: false
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/relic}
     username: ${SPRING_DATASOURCE_USERNAME:relic}
@@ -13,6 +39,27 @@ spring:
     enabled: true
     locations: classpath:db/migration
     validate-migration-naming: true
+  rabbitmq:
+    # V7 - broker dùng cho event externalization. Docker Compose local cung cấp RabbitMQ tương ứng.
+    # Production phải override credential bằng secret/env; không dùng credential local ở môi trường thật.
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:relic}
+    password: ${RABBITMQ_PASSWORD:relic_dev_password}
+
+    # Publisher confirm giúp producer biết broker đã nhận publish ở protocol level.
+    # Nó KHÔNG biến hệ thống thành exactly-once; consumer vẫn phải idempotent.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+      retry:
+        enabled: true
+        initial-interval: 250ms
+        max-retries: 3
+        multiplier: 2
+        max-interval: 2s
+
   jpa:
     hibernate:
       # Flyway sở hữu schema; Hibernate chỉ được quyền kiểm tra schema có đúng entity hay không.
@@ -33,6 +80,15 @@ spring:
     # Sau này production có thể chuyển DELETE/ARCHIVE hoặc bổ sung job purge định kỳ.
     events:
       completion-mode: UPDATE
+
+      # V7 - externalization ra broker. Tắt bằng env khi muốn chạy backend mà không có RabbitMQ.
+      # Test profile mặc định tắt; riêng RabbitExternalizationIntegrationTest bật lại với RabbitMQ Testcontainer.
+      externalization:
+        enabled: ${RELIC_RABBIT_EXTERNALIZATION_ENABLED:true}
+
+        # Giữ thứ tự publish theo một lane thay vì để nhiều externalization thread vượt nhau khi resubmit.
+        # Đổi lại throughput thấp hơn; hợp với RELIC hiện tại và giúp seminar giải thích ordering dễ hơn.
+        serialize-externalization: true
 
       # KHÔNG tự republish khi app vừa boot ở V6. Việc retry phải là quyết định có chủ đích,
       # sau khi team đã có metric/alert và hiểu listener nào an toàn để chạy lại.
@@ -58,3 +114,14 @@ relic:
     # Không có admin mặc định. Muốn demo RBAC local thì truyền cả hai env này.
     bootstrap-admin-email: ${RELIC_BOOTSTRAP_ADMIN_EMAIL:}
     bootstrap-admin-password: ${RELIC_BOOTSTRAP_ADMIN_PASSWORD:}
+  catalog:
+    cache:
+      # TTL là operational policy, không phải business rule. Checkout không tin cache nên storefront
+      # có thể chấp nhận eventual freshness ngắn mà không làm sai giá giao dịch cuối cùng.
+      search-ttl: ${RELIC_CATALOG_CACHE_SEARCH_TTL:PT45S}
+      product-ttl: ${RELIC_CATALOG_CACHE_PRODUCT_TTL:PT2M}
+      collections-ttl: ${RELIC_CATALOG_CACHE_COLLECTIONS_TTL:PT10M}
+
+      # Prefix version hóa toàn bộ keyspace V8. Nếu format serializer/key thay đổi, có thể chuyển prefix
+      # hoặc cache name version mới và để key cũ tự expire, không cần migration dữ liệu cache.
+      key-prefix: "${RELIC_CATALOG_CACHE_KEY_PREFIX:relic:v8:}"
