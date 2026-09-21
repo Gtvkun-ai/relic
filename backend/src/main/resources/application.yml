@@ -27,6 +27,22 @@ spring:
     # Nhờ vậy config/health/shared infrastructure không bị biến thành module ngoài ý muốn.
     detection-strategy: explicitly-annotated
 
+    # V6 - Persistent Event Publication Registry.
+    #
+    # UPDATE giữ lại publication đã xử lý thành công để team có thể quan sát/debug ở giai đoạn học.
+    # Sau này production có thể chuyển DELETE/ARCHIVE hoặc bổ sung job purge định kỳ.
+    events:
+      completion-mode: UPDATE
+
+      # KHÔNG tự republish khi app vừa boot ở V6. Việc retry phải là quyết định có chủ đích,
+      # sau khi team đã có metric/alert và hiểu listener nào an toàn để chạy lại.
+      republish-outstanding-events-on-restart: false
+
+      jdbc:
+        schema-initialization:
+          # Flyway V6 sở hữu event_publication. Không để auto-init âm thầm thay đổi schema.
+          enabled: false
+
 server:
   port: ${PORT:8080}
 

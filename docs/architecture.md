@@ -333,3 +333,61 @@ COMMIT
 
 Nếu bất kỳ bước nào fail thì transaction rollback toàn bộ. Order giữ snapshot giao dịch độc lập với Catalog.
 `confirm` (MERCHANT/ADMIN) gọi Inventory.commit; `cancel` gọi Inventory.release.
+
+## V6 — Domain events + persistent publication registry
+
+V6 tách **secondary side-effect** khỏi Ordering mà không phá các invariant stock/order.
+
+```text
+                         ┌────────────────────────────┐
+                         │       Ordering TX A        │
+                         │                            │
+Cart/Catalog/Inventory ─▶│ core state + Order         │
+                         │ publish business event     │
+                         └─────────────┬──────────────┘
+                                       │ same transaction
+                                       ▼
+                         ┌────────────────────────────┐
+                         │     event_publication      │
+                         │ Spring Modulith JDBC       │
+                         └─────────────┬──────────────┘
+                                       │ AFTER COMMIT / async
+                                       ▼
+                         ┌────────────────────────────┐
+                         │ Notification TX B          │
+                         │ @ApplicationModuleListener │
+                         └─────────────┬──────────────┘
+                                       ▼
+                         notification_intents
+```
+
+### Core invariant vẫn synchronous
+
+Không event hóa:
+
+```text
+reserve / commit / release inventory
+```
+
+vì order và stock phải commit/rollback cùng nhau.
+
+### Public event surface
+
+```text
+ordering::events
+├── OrderPlaced
+├── OrderConfirmed
+└── OrderCancelled
+```
+
+Notification chỉ được phụ thuộc named interface đó.
+
+### Delivery semantics
+
+- publication được persist trong transaction producer;
+- listener chạy async sau commit;
+- listener dùng transaction riêng;
+- consumer phải idempotent vì retry/resubmit có thể giao cùng event lại;
+- V6 dùng `eventId` + database UNIQUE + `ON CONFLICT DO NOTHING`.
+
+Xem chi tiết ở `docs/events.md` và ADR-0006.

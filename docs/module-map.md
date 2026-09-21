@@ -34,7 +34,7 @@ catalog.CatalogProducts
 catalog.CatalogProducts.ProductReference
 ```
 
-## Hướng tổng thể (Cart đã implement ở V4; Ordering/Payment/Notification còn dự kiến)
+## Hướng tổng thể (Ordering đã implement ở V5; Notification event consumer ở V6; Payment còn dự kiến)
 
 ```text
                      ┌──────────────┐
@@ -53,7 +53,7 @@ catalog.CatalogProducts.ProductReference
 └──────────────┘          reserve/commit/event
 ```
 
-Các mũi tên sang Ordering/Payment/Notification vẫn là **hướng dự kiến**. `Inventory -> Catalog` và `Cart -> Identity/Catalog` đã là dependency thật; `ModularArchitectureTest` là nguồn sự thật cuối cùng.
+Payment vẫn là **hướng dự kiến**. Ordering và Notification đã là module thật; `Notification -> ordering::events` là dependency event contract một chiều. `ModularArchitectureTest` là nguồn sự thật cuối cùng.
 
 
 ## V3 identity public surface
@@ -113,3 +113,51 @@ InventoryOperations ───┘       │
 
 Ordering khai báo `allowedDependencies = identity, cart, catalog, inventory` và chỉ dùng public contract ở package gốc.
 `orders.source_cart_id` unique + `Cart.@Version` + `InventoryItem.@Version` tạo hàng rào chống double checkout/oversell.
+
+## V6 — Event dependency thật
+
+```text
+┌──────────────────┐
+│     Ordering     │
+│                  │
+│ internal state   │
+│ + publish event  │
+└────────┬─────────┘
+         │
+         │ public named interface: ordering::events
+         ▼
+┌──────────────────────────────┐
+│ OrderPlaced                  │
+│ OrderConfirmed               │
+│ OrderCancelled               │
+└──────────────┬───────────────┘
+               │ event dependency only
+               ▼
+┌──────────────────┐
+│   Notification   │
+│ ApplicationModule│
+│ Listener         │
+└──────────────────┘
+```
+
+`Notification` khai báo:
+
+```text
+allowedDependencies = ordering::events
+```
+
+Nó không có quyền import `OrderingService`, `Order`, `OrderRepository`.
+
+### Dependency graph sau V6
+
+```text
+Identity ───────────────┐
+Catalog ────────┐       │
+                ▼       ▼
+              Cart ──▶ Ordering ──(event)──▶ Notification
+                │       ▲
+Catalog ──▶ Inventory ──┘
+```
+
+Mũi tên `Ordering -> Notification` ở đây **không phải Java dependency trực tiếp**. Ordering không biết Notification tồn tại;
+Notification là bên phụ thuộc vào public event contract của Ordering.

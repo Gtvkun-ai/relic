@@ -71,10 +71,24 @@
 			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
 
-		<!-- Boundary của modular monolith được kiểm tra bằng Spring Modulith. -->
+		<!--
+			V6 - Spring Modulith core + Persistent Event Publication Registry.
+
+			`spring-modulith-starter-jdbc` đã INCLUDE `spring-modulith-starter-core`, vì vậy từ V6
+			không cần khai báo starter-core riêng nữa. Một starter này cung cấp cả module model/runtime và
+			JDBC-backed Event Publication Registry.
+
+			Dùng JDBC registry dù business data đang dùng JPA vì:
+			1) event_publication là hạ tầng tích hợp module, không phải aggregate/domain entity;
+			2) JDBC dùng cùng DataSource/transaction manager nên publication vẫn atomic với Order transaction;
+			3) tránh đưa entity kỹ thuật của Spring Modulith vào persistence model của RELIC.
+
+			Starter còn kéo theo Events API + JSON event serializer. Schema KHÔNG để Spring tự tạo;
+			Flyway V6 là nguồn sự thật duy nhất của database.
+		-->
 		<dependency>
 			<groupId>org.springframework.modulith</groupId>
-			<artifactId>spring-modulith-starter-core</artifactId>
+			<artifactId>spring-modulith-starter-jdbc</artifactId>
 		</dependency>
 
 		<dependency>

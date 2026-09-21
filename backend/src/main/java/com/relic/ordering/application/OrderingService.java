@@ -8,23 +8,42 @@ import com.relic.inventory.InventoryOperationException;
 import com.relic.inventory.InventoryOperations;
 import com.relic.ordering.domain.Order;
 import com.relic.ordering.domain.OrderLineSnapshot;
+import com.relic.ordering.events.OrderCancelled;
+import com.relic.ordering.events.OrderConfirmed;
+import com.relic.ordering.events.OrderPlaced;
 import com.relic.ordering.infrastructure.OrderRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Orchestrator checkout của V5.
+ * Application service/orchestrator cho Ordering.
  *
- * <p>RELIC hiện là modular monolith dùng chung PostgreSQL/transaction manager. Vì vậy Cart, Inventory và
- * Ordering có thể cùng tham gia một transaction mà vẫn giao tiếp qua public contract. Nếu bất kỳ bước nào fail,
- * reservation/order/cart status cùng rollback, tránh trạng thái nửa vời.</p>
+ * <h2>Ranh giới transaction cốt lõi</h2>
+ * <p>RELIC vẫn giữ các invariant bắt buộc phải nhất quán ngay lập tức trong transaction đồng bộ:</p>
+ * <ul>
+ *     <li>checkout phải reserve Inventory trước khi Order được coi là hợp lệ;</li>
+ *     <li>confirm phải commit reservation của Inventory;</li>
+ *     <li>cancel phải release reservation;</li>
+ *     <li>Cart/Order/Inventory lỗi ở bất kỳ bước nào thì toàn transaction rollback.</li>
+ * </ul>
+ *
+ * <h2>V6 tách phần nào bằng event?</h2>
+ * <p>Chỉ các side-effect thứ cấp, không quyết định tính đúng của giao dịch, mới đi qua domain event.
+ * Ví dụ Notification cần biết OrderPlaced nhưng Notification lỗi KHÔNG được phép làm checkout rollback.</p>
+ *
+ * <p>Điểm rất quan trọng: {@link ApplicationEventPublisher#publishEvent(Object)} được gọi KHI transaction gốc
+ * vẫn đang mở. Spring Modulith Event Publication Registry vì thế có thể ghi publication vào chính transaction đó.
+ * Nếu transaction gốc rollback thì cả Order lẫn publication đều biến mất. Nếu commit thành công thì publication
+ * tồn tại bền để listener bất đồng bộ xử lý sau commit.</p>
  */
 @Service
 public class OrderingService {
@@ -34,19 +53,22 @@ public class OrderingService {
     private final CatalogProducts catalogProducts;
     private final InventoryOperations inventory;
     private final IdentityContext identityContext;
+    private final ApplicationEventPublisher domainEvents;
 
     public OrderingService(
             OrderRepository orders,
             CartOperations carts,
             CatalogProducts catalogProducts,
             InventoryOperations inventory,
-            IdentityContext identityContext
+            IdentityContext identityContext,
+            ApplicationEventPublisher domainEvents
     ) {
         this.orders = orders;
         this.carts = carts;
         this.catalogProducts = catalogProducts;
         this.inventory = inventory;
         this.identityContext = identityContext;
+        this.domainEvents = domainEvents;
     }
 
     @Transactional
@@ -64,18 +86,42 @@ public class OrderingService {
             throw OrderingException.emptyCart();
         }
 
-        // Revalidate Catalog ngay trước giao dịch. Cart snapshot chỉ để hiển thị, không phải cam kết giá.
+        // Cart snapshot phục vụ UX. Ngay trước checkout phải hỏi lại Catalog để chống charge giá cũ.
         var lines = cart.items().stream()
                 .map(this::revalidate)
                 .toList();
         requireSingleCurrency(lines);
 
         try {
-            // Reserve tất cả line trước khi chốt cart. Nếu line sau fail, transaction rollback line trước.
+            // CORE INVARIANT: reserve là đồng bộ và cùng transaction với Order.
+            // Không chuyển đoạn này thành async event listener: nếu stock không reserve được thì checkout phải fail ngay.
             lines.forEach(line -> inventory.reserve(line.productId(), line.quantity()));
 
             var order = orders.saveAndFlush(Order.place(actor.userId(), cart.cartId(), lines));
             carts.markCheckedOut(actor.userId(), cart.cartId());
+
+            /*
+             * V6 - publish SAU khi các thay đổi cốt lõi đã thành công nhưng TRƯỚC khi transaction commit.
+             *
+             * Spring event dispatch thông thường là in-process, nhưng @ApplicationModuleListener là
+             * transactional-after-commit + async. Spring Modulith registry sẽ nhận ra listener đó và persist một
+             * publication record trong transaction hiện tại. Vì vậy không có "khoảng trống nguy hiểm" kiểu:
+             *
+             *     COMMIT order -> process chết -> chưa kịp enqueue notification -> event mất.
+             *
+             * eventId là idempotency key cấp business. Nếu publication được resubmit, consumer thấy cùng eventId.
+             */
+            domainEvents.publishEvent(new OrderPlaced(
+                    UUID.randomUUID(),
+                    order.getId(),
+                    order.getOwnerId(),
+                    order.getSourceCartId(),
+                    order.getSubtotal(),
+                    order.getCurrency(),
+                    order.getItems().stream().mapToInt(item -> item.getQuantity()).sum(),
+                    order.getCreatedAt() == null ? Instant.now() : order.getCreatedAt()
+            ));
+
             return toView(order);
         } catch (InventoryOperationException inventoryError) {
             throw mapInventory(inventoryError);
@@ -111,10 +157,20 @@ public class OrderingService {
     public OrderingModels.OrderView confirm(UUID orderId) {
         var order = loadAny(orderId);
         try {
-            // Validate state trước; nếu Inventory.commit fail thì transaction rollback transition này.
+            // CORE INVARIANT: transition CONFIRMED và trừ stock thật phải cùng transaction.
             order.confirm();
             order.getItems().forEach(item -> inventory.commit(item.getProductId(), item.getQuantity()));
-            return toView(orders.saveAndFlush(order));
+            var saved = orders.saveAndFlush(order);
+
+            // Side-effect thứ cấp (notification, analytics, RabbitMQ V7...) nghe event này sau commit.
+            domainEvents.publishEvent(new OrderConfirmed(
+                    UUID.randomUUID(),
+                    saved.getId(),
+                    saved.getOwnerId(),
+                    saved.getConfirmedAt() == null ? Instant.now() : saved.getConfirmedAt()
+            ));
+
+            return toView(saved);
         } catch (IllegalStateException invalidState) {
             throw OrderingException.invalidState(orderId, invalidState.getMessage());
         } catch (InventoryOperationException inventoryError) {
@@ -135,9 +191,19 @@ public class OrderingService {
                         .orElseThrow(() -> OrderingException.orderNotFound(orderId));
 
         try {
+            // CORE INVARIANT: cancel và release reservation phải thành công/rollback cùng nhau.
             order.cancel();
             order.getItems().forEach(item -> inventory.release(item.getProductId(), item.getQuantity()));
-            return toView(orders.saveAndFlush(order));
+            var saved = orders.saveAndFlush(order);
+
+            domainEvents.publishEvent(new OrderCancelled(
+                    UUID.randomUUID(),
+                    saved.getId(),
+                    saved.getOwnerId(),
+                    saved.getCancelledAt() == null ? Instant.now() : saved.getCancelledAt()
+            ));
+
+            return toView(saved);
         } catch (IllegalStateException invalidState) {
             throw OrderingException.invalidState(orderId, invalidState.getMessage());
         } catch (InventoryOperationException inventoryError) {
