@@ -23,18 +23,30 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.List;
 
 /**
- * Infrastructure policy của Redis catalog cache.
+ * Toàn bộ policy Redis của Catalog V8 nằm tại đây.
  *
- * <h2>Vì sao dùng Spring Cache thay vì gọi RedisTemplate trong CatalogQueryService?</h2>
- * <p>Application service chỉ nên diễn tả "kết quả use-case này có thể cache". Redis connection,
- * JSON serializer, TTL, prefix và fail-open policy đều là infrastructure concern. Spring Cache
- * giữ phần lớn plumbing đó ra khỏi query code.</p>
+ * <h2>1. Boundary kiến trúc</h2>
+ * <p>Application layer chỉ đánh dấu các query có thể cache bằng {@code @Cacheable}. Class này chịu trách nhiệm
+ * những thứ mang tính hạ tầng:</p>
+ * <ul>
+ *     <li>Redis cache manager configuration;</li>
+ *     <li>key prefix;</li>
+ *     <li>TTL riêng cho từng cache;</li>
+ *     <li>JSON serializer riêng cho từng value contract;</li>
+ *     <li>search key generator;</li>
+ *     <li>fail-open behavior khi Redis lỗi.</li>
+ * </ul>
  *
- * <h2>Vì sao fail-open?</h2>
- * <p>PostgreSQL mới là source of truth. Nếu Redis chết, việc xem catalog có thể chậm hơn nhưng không
- * nên biến thành HTTP 500. {@link LoggingCacheErrorHandler} log warning rồi bỏ qua lỗi cache; Spring
- * tiếp tục gọi method thật và đọc PostgreSQL. Điều này chỉ phù hợp vì cache KHÔNG chứa state bắt buộc
- * để bảo toàn nghiệp vụ.</p>
+ * <p>Nhờ đó {@code CatalogQueryService} không import {@code RedisTemplate}, Lettuce hay connection factory.
+ * Nếu tương lai thay Redis bằng provider cache khác, use-case đọc không phải viết lại manual GET/SET plumbing.</p>
+ *
+ * <h2>2. Redis chỉ là derived cache</h2>
+ * <p>PostgreSQL mới là source of truth. Vì thế restart Redis, mất toàn bộ key hoặc cache eviction không được làm mất
+ * business data. Request kế tiếp chỉ MISS và warm lại cache từ PostgreSQL.</p>
+ *
+ * <h2>3. Không dùng config này cho security/lock/session</h2>
+ * <p>Fail-open hợp lý cho read cache vì lỗi cache chỉ làm chậm request. Với distributed lock, rate limit hay session,
+ * fail-open có thể phá correctness/security. Policy ở class này phải được hiểu là policy riêng của Catalog derived cache.</p>
  */
 @Configuration(proxyBeanMethods = false)
 @EnableCaching
@@ -42,12 +54,24 @@ import java.util.List;
 public class CatalogRedisCacheConfiguration implements CachingConfigurer {
 
     /**
-     * Default config dùng chung cho key/prefix/null policy.
+     * Tạo phần cấu hình Redis dùng chung cho tất cả cache Catalog.
      *
-     * <p>Không dùng Java native serialization. Cũng không dùng generic polymorphic JSON serializer
-     * với type-id lấy từ payload vì cache name đã biết chính xác value type. Mỗi cache bên dưới dùng
-     * một {@link JacksonJsonRedisSerializer} typed rõ ràng; cách này vừa cho JSON dễ debug vừa tránh
-     * phải bật permissive default typing.</p>
+     * <h3>Không cache null</h3>
+     * <p>V8 không muốn giữ negative result một cách vô thức. Ví dụ product chưa tồn tại lúc 10:00 nhưng được tạo lúc 10:01;
+     * nếu null/404 bị cache dài thì UI vẫn không thấy product dù DB đã có.</p>
+     *
+     * <h3>Prefix key</h3>
+     * <p>{@code computePrefixWith} cho key dạng:</p>
+     * <pre>
+     * relic:v8:<cache-name>::<business-key>
+     * </pre>
+     * <p>Prefix toàn cục giúp nhiều app/version dùng chung Redis mà không đụng key nhau; cache name phân loại value contract.</p>
+     *
+     * <h3>String key serializer</h3>
+     * <p>Business key đã là slug/hash dễ đọc. Không dùng Java native serialization cho key vì Redis CLI sẽ khó debug.</p>
+     *
+     * <p>Bean này CHƯA đặt value serializer/TTL vì mỗi cache có type và freshness khác nhau. Hai thứ đó được gắn ở
+     * {@link #catalogRedisCacheManagerCustomizer(CatalogCacheProperties, RedisCacheConfiguration, JsonMapper)}.</p>
      */
     @Bean
     RedisCacheConfiguration catalogRedisCacheDefaults(CatalogCacheProperties properties) {
@@ -60,17 +84,31 @@ public class CatalogRedisCacheConfiguration implements CachingConfigurer {
     }
 
     /**
-     * Mỗi read model có freshness requirement và value type khác nhau.
+     * Gắn TTL + typed JSON serializer cho từng cache name.
      *
+     * <h3>Vì sao không dùng một generic serializer có default typing?</h3>
+     * <p>Mỗi cache name đã xác định chính xác type của value:</p>
+     * <pre>
+     * catalog-search-v1       -> CatalogPage
+     * catalog-product-v1      -> ProductSummary
+     * catalog-collections-v1  -> List&lt;CollectionSummary&gt;
+     * </pre>
+     * <p>Do đó ta có thể deserialize theo type cụ thể, không cần nhét Java class metadata vào payload và không cần bật
+     * permissive polymorphic/default typing. Redis value vẫn là JSON quan sát được bằng CLI.</p>
+     *
+     * <h3>Vì sao collection cần JavaType?</h3>
+     * <p>{@code List.class} một mình không chứa generic element type. Nếu deserialize raw List, Jackson có thể tạo
+     * {@code List<Map>} thay vì {@code List<CollectionSummary>}. {@code constructCollectionType} giữ đúng root generic type.</p>
+     *
+     * <h3>TTL khác nhau</h3>
      * <ul>
-     *     <li>search: ngắn nhất vì filter/page có nhiều key và giá/status có thể đổi;</li>
-     *     <li>product detail: dài hơn một chút để giảm repeated product lookup;</li>
-     *     <li>collections: dài nhất vì taxonomy thay đổi hiếm hơn.</li>
+     *     <li>search ngắn nhất: key diversity cao + dữ liệu price/status thay đổi;</li>
+     *     <li>product trung bình: detail được đọc lặp nhiều;</li>
+     *     <li>collections dài nhất: taxonomy đổi hiếm.</li>
      * </ul>
      *
-     * <p>Checkout V5 KHÔNG đọc các cache này; nó gọi public CatalogProducts contract trực tiếp vào
-     * PostgreSQL để revalidate giá/status. Vì vậy stale storefront cache không biến thành stale
-     * transaction price.</p>
+     * <p>Checkout không đi qua ba cache này. Nó gọi {@code CatalogProducts} và PostgreSQL trực tiếp, nên storefront stale
+     * trong TTL không đồng nghĩa transaction dùng stale price.</p>
      */
     @Bean
     RedisCacheManagerBuilderCustomizer catalogRedisCacheManagerCustomizer(
@@ -78,9 +116,21 @@ public class CatalogRedisCacheConfiguration implements CachingConfigurer {
             RedisCacheConfiguration catalogRedisCacheDefaults,
             JsonMapper jsonMapper
     ) {
-        var searchSerializer = typedJsonSerializer(jsonMapper, jsonMapper.getTypeFactory().constructType(CatalogPage.class));
-        var productSerializer = typedJsonSerializer(jsonMapper, jsonMapper.getTypeFactory().constructType(ProductSummary.class));
-        var collectionsType = jsonMapper.getTypeFactory().constructCollectionType(List.class, CollectionSummary.class);
+        // Typed serializer cho page search.
+        var searchSerializer = typedJsonSerializer(
+                jsonMapper,
+                jsonMapper.getTypeFactory().constructType(CatalogPage.class)
+        );
+
+        // Typed serializer cho product detail.
+        var productSerializer = typedJsonSerializer(
+                jsonMapper,
+                jsonMapper.getTypeFactory().constructType(ProductSummary.class)
+        );
+
+        // Generic root List cần giữ element type CollectionSummary để cache HIT trả đúng record type.
+        var collectionsType = jsonMapper.getTypeFactory()
+                .constructCollectionType(List.class, CollectionSummary.class);
         var collectionsSerializer = typedJsonSerializer(jsonMapper, collectionsType);
 
         return builder -> builder
@@ -101,30 +151,65 @@ public class CatalogRedisCacheConfiguration implements CachingConfigurer {
                 );
     }
 
+    /**
+     * Đăng ký generator bằng đúng bean name mà annotation trong CatalogQueryService tham chiếu.
+     *
+     * <p>Tách generator thành class riêng giúp unit test cache identity mà không cần khởi động Spring/Redis.</p>
+     */
     @Bean(name = "catalogSearchKeyGenerator")
     KeyGenerator catalogSearchKeyGenerator() {
         return new CatalogSearchCacheKeyGenerator();
     }
 
     /**
-     * Redis là accelerator, không phải dependency sống còn của request read-only.
+     * Policy quan trọng nhất khi Redis gặp sự cố: FAIL OPEN về PostgreSQL.
      *
-     * <p>Handler này intentionally KHÔNG rethrow cache provider exception. Khi GET cache lỗi,
-     * @Cacheable coi như miss và chạy method thật; PUT lỗi cũng chỉ làm mất hit tương lai. Nếu sau
-     * này Redis được dùng cho distributed lock/rate limit/session thì KHÔNG được tái sử dụng policy
-     * fail-open này một cách máy móc vì semantics khi đó khác hoàn toàn.</p>
+     * <h3>GET lỗi</h3>
+     * <pre>
+     * Redis GET -> exception
+     *      |
+     * log warning, KHÔNG rethrow
+     *      |
+     * Spring coi như MISS
+     *      |
+     * method thật -> PostgreSQL
+     * </pre>
+     *
+     * <h3>PUT lỗi</h3>
+     * <pre>
+     * PostgreSQL trả data đúng
+     *      |
+     * Redis PUT -> exception
+     *      |
+     * log warning, KHÔNG rethrow
+     *      |
+     * response hiện tại vẫn thành công; chỉ mất cache hit cho request sau
+     * </pre>
+     *
+     * <p>{@link LoggingCacheErrorHandler} được Spring thiết kế cho trường hợp cache provider error có thể bỏ qua.
+     * Tham số {@code false} nghĩa là warning không in full stack trace mặc định để tránh log noise khi Redis outage kéo dài.
+     * Exception vẫn được mô tả trong log message; khi cần điều tra sâu có thể tăng logging/observability riêng.</p>
+     *
+     * <p>Nhắc lại: không copy policy này sang state sống còn như session, distributed lock hoặc authorization decision.</p>
      */
     @Override
     public CacheErrorHandler errorHandler() {
         return new LoggingCacheErrorHandler("com.relic.catalog.cache", false);
     }
 
+    /**
+     * Tạo Jackson serializer có runtime target type chính xác.
+     *
+     * <p>Return type dùng {@code RedisSerializer<Object>} để khớp API của {@link RedisCacheConfiguration}. Type thực tế dùng
+     * cho deserialize nằm trong {@link JavaType}. Không có Java native serialization ở đây.</p>
+     */
     private static RedisSerializer<Object> typedJsonSerializer(JsonMapper jsonMapper, JavaType javaType) {
-        // Generic parameter để Object nhằm khớp RedisCacheConfiguration's value SerializationPair<Object>;
-        // JavaType mới là contract runtime chính xác dùng cho serialize/deserialize.
         return new JacksonJsonRedisSerializer<>(jsonMapper, javaType);
     }
 
+    /**
+     * Clone base Redis cache config và thay value serializer, giữ nguyên prefix/key/null policy đã định nghĩa ở bean defaults.
+     */
     private static RedisCacheConfiguration withValueSerializer(
             RedisCacheConfiguration base,
             RedisSerializer<Object> serializer

@@ -1,27 +1,52 @@
 package com.relic.catalog.application;
 
 /**
- * Tên cache thuộc read path của Catalog.
+ * Tập trung tên cache của Catalog V8 ở một chỗ.
  *
- * <p>V8 cố ý version hóa tên cache bằng hậu tố {@code -v1}. Redis là state dùng chung giữa nhiều
- * instance/process; nếu shape DTO hoặc cách serialize thay đổi ở tương lai, ta có thể chuyển sang
- * {@code -v2} thay vì cố deserialize dữ liệu V1 bằng code V2. Đây là một cách cache migration rất
- * rẻ và an toàn cho dữ liệu vốn có thể tái tạo từ PostgreSQL.</p>
+ * <h2>Vì sao không viết string trực tiếp trong từng {@code @Cacheable}?</h2>
+ * <p>Tên cache là một phần của cache contract. Nó được dùng đồng thời bởi:</p>
+ * <ul>
+ *     <li>{@link CatalogQueryService} để khai báo use-case nào được cache;</li>
+ *     <li>RedisCacheManager để gắn đúng serializer + TTL cho từng loại value;</li>
+ *     <li>integration test để clear/quan sát đúng namespace;</li>
+ *     <li>operator khi dùng Redis CLI để debug.</li>
+ * </ul>
+ * <p>Nếu mỗi nơi tự gõ string, chỉ một typo nhỏ cũng có thể tạo cache mới với default config hoặc làm test
+ * quan sát sai keyspace. Constant giúp compiler giữ các nơi này đồng bộ.</p>
  *
- * <p>Class đặt ở application package vì {@link CatalogQueryService} là nơi tuyên bố use-case nào
- * được cache. Chi tiết Redis, TTL, serializer và key prefix vẫn nằm hoàn toàn ở infrastructure.</p>
+ * <h2>Vì sao có hậu tố {@code -v1}?</h2>
+ * <p>Redis là state dùng chung và entry có thể sống qua nhiều request/process. Nếu tương lai shape DTO hoặc
+ * serializer thay đổi không tương thích, ta có thể chuyển sang {@code catalog-product-v2}. Key V1 cũ được
+ * để tự expire theo TTL thay vì viết migration cho dữ liệu cache có thể tái tạo từ PostgreSQL.</p>
+ *
+ * <h2>Hai lớp versioning của V8</h2>
+ * <pre>
+ * relic:v8:                  -> generation của toàn keyspace/release
+ * catalog-product-v1         -> generation của value contract cụ thể
+ * </pre>
+ * <p>Đây không phải version public API. Nó chỉ là chiến lược tránh deserialize nhầm cache value cũ bằng code mới.</p>
  */
 public final class CatalogCacheNames {
 
-    /** Cache cho trang search/filter/sort/pagination công khai. */
+    /**
+     * Cache cho trang search/filter/sort/pagination công khai.
+     * Value contract: {@link CatalogModels.CatalogPage}.
+     */
     public static final String SEARCH = "catalog-search-v1";
 
-    /** Cache cho trang chi tiết sản phẩm theo slug. */
+    /**
+     * Cache cho chi tiết sản phẩm theo slug.
+     * Value contract: {@link CatalogModels.ProductSummary}.
+     */
     public static final String PRODUCT = "catalog-product-v1";
 
-    /** Cache cho danh sách collection công khai. */
+    /**
+     * Cache cho toàn bộ collection đang public.
+     * Value contract: {@code List<CatalogModels.CollectionSummary>}.
+     */
     public static final String COLLECTIONS = "catalog-collections-v1";
 
+    /** Utility class chỉ chứa constant nên không cho khởi tạo. */
     private CatalogCacheNames() {
     }
 }

@@ -38,9 +38,15 @@ services:
       retries: 12
       start_period: 10s
 
-  # V8 - Redis là cache accelerator, KHÔNG phải source of truth.
-  # Vì cache có thể tái tạo hoàn toàn từ PostgreSQL nên local container cố ý không mount volume
-  # và tắt RDB/AOF persistence. Restart Redis = cold cache, ứng dụng vẫn phải hoạt động đúng.
+  # V8 - Redis là cache accelerator của Catalog read path, KHÔNG phải source of truth.
+  #
+  # Mọi value trong Redis đều có thể tái tạo từ PostgreSQL. Vì vậy local container cố ý:
+  #   - không mount volume;
+  #   - tắt RDB snapshot;
+  #   - tắt AOF.
+  #
+  # Restart Redis => cache trắng => request đầu MISS => đọc PostgreSQL => warm cache lại.
+  # Nếu restart Redis làm mất business data thì nghĩa là application đã dùng cache sai vai trò.
   redis:
     image: redis:8.2-alpine
     container_name: relic-redis
@@ -55,6 +61,8 @@ services:
       - "no"
       - --requirepass
       - ${REDIS_PASSWORD}
+      # Giới hạn bộ nhớ để local cache không phình vô hạn. Khi chạm trần, allkeys-lru cho phép Redis
+      # loại các key ít được dùng gần đây. Điều này an toàn vì mọi key đều là derived cache có TTL/source DB.
       - --maxmemory
       - 128mb
       - --maxmemory-policy

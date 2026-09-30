@@ -16,6 +16,44 @@ import static com.relic.catalog.application.CatalogModels.CatalogPage;
 import static com.relic.catalog.application.CatalogModels.CollectionSummary;
 import static com.relic.catalog.application.CatalogModels.ProductSummary;
 
+/**
+ * Application service chuyên phục vụ các truy vấn đọc công khai của Catalog.
+ *
+ * <h2>V8 đặt cache ở đây vì sao?</h2>
+ * <p>Đây là boundary rất quan trọng. Ba method trong class này trả về read model dành cho UI:
+ * search sản phẩm, xem chi tiết sản phẩm và xem danh sách collection. Chúng có đặc điểm:</p>
+ * <ul>
+ *     <li>đọc nhiều hơn ghi;</li>
+ *     <li>nhiều user có thể nhận cùng một kết quả;</li>
+ *     <li>kết quả có thể tái tạo hoàn toàn từ PostgreSQL;</li>
+ *     <li>stale trong một cửa sổ TTL ngắn có thể chấp nhận ở storefront.</li>
+ * </ul>
+ *
+ * <p>Vì vậy V8 cache các method này bằng Spring Cache. Class chỉ biết khái niệm
+ * "kết quả use-case có thể cache", còn Redis host/port, serializer, TTL, prefix và policy khi Redis lỗi
+ * đều nằm trong {@code catalog.infrastructure.cache}.</p>
+ *
+ * <h2>Điều KHÔNG được hiểu sai</h2>
+ * <p>Class này KHÔNG phải contract mà Ordering dùng để chốt giá. Cart/Ordering dùng
+ * {@link com.relic.catalog.CatalogProducts}; adapter của contract đó đọc PostgreSQL trực tiếp.
+ * Vì thế:</p>
+ * <pre>
+ * Storefront/UI                 Checkout/transaction
+ * CatalogQueryService          CatalogProducts
+ *        |                           |
+ *   Redis có thể HIT             KHÔNG cache
+ *        |                           |
+ * eventual freshness            PostgreSQL source of truth
+ * </pre>
+ *
+ * <p>Nếu một product vừa đổi giá, UI có thể nhìn giá cũ cho tới khi TTL hết, nhưng checkout vẫn
+ * revalidate từ PostgreSQL. Đây chính là ranh giới correctness mà V8 phải giữ.</p>
+ *
+ * <h2>Transaction + cache</h2>
+ * <p>{@code @Transactional(readOnly = true)} bảo vệ phần thực thi method khi cache MISS và repository
+ * phải đọc JPA. Khi cache HIT, Spring Cache có thể trả read model đã materialize mà không cần query DB.
+ * Không cache JPA entity; chỉ cache DTO/record bất biến để tránh đưa persistence context/lazy proxy vào Redis.</p>
+ */
 @Service
 @Transactional(readOnly = true)
 public class CatalogQueryService {
@@ -32,15 +70,35 @@ public class CatalogQueryService {
     }
 
     /**
-     * Cache search page theo toàn bộ normalized query.
+     * Tìm kiếm Catalog theo filter + sort + pagination.
      *
-     * <p>KeyGenerator riêng canonicalize filter rồi hash SHA-256 để key ngắn và ổn định. Cache chỉ
-     * bọc read model công khai; các module giao dịch như Ordering vẫn đi qua CatalogProducts và đọc
-     * source of truth trực tiếp.</p>
+     * <h3>Dòng chạy khi cache MISS</h3>
+     * <ol>
+     *     <li>Spring Cache chặn lời gọi trước khi method chạy.</li>
+     *     <li>{@code catalogSearchKeyGenerator} biến toàn bộ {@link CatalogQuery} thành canonical key rồi SHA-256.</li>
+     *     <li>Redis không có key -> Spring gọi method thật.</li>
+     *     <li>Repository query PostgreSQL.</li>
+     *     <li>Entity được map sang {@link CatalogPage} thuần dữ liệu.</li>
+     *     <li>Kết quả được serialize JSON và PUT vào Redis với TTL của search.</li>
+     * </ol>
+     *
+     * <h3>Dòng chạy khi cache HIT</h3>
+     * <p>Spring đọc JSON từ Redis, deserialize thành {@link CatalogPage} rồi trả thẳng cho caller.
+     * Phần thân method này không chạy và PostgreSQL không bị query.</p>
+     *
+     * <p>Không dùng {@code key = "#query.toString()"}. {@code CatalogSearchCacheKeyGenerator}
+     * canonicalize case của search text, BigDecimal scale, page/size/sort... để hai request có cùng semantics
+     * không tạo hai entry khác nhau.</p>
      */
     @Cacheable(cacheNames = CatalogCacheNames.SEARCH, keyGenerator = "catalogSearchKeyGenerator")
     public CatalogPage search(CatalogQuery query) {
+        // PageRequest phải được tạo từ query đã validate trong CatalogQuery constructor.
+        // Nhờ vậy cache identity và DB query cùng dùng một bộ page/size/sort, tránh trường hợp key nói một kiểu
+        // nhưng repository thực thi một kiểu khác.
         var pageable = PageRequest.of(query.page(), query.size(), query.sort().springSort());
+
+        // Chỉ ACTIVE product được đưa ra public catalog. Nếu sau này business rule về visibility đổi,
+        // phải xem lại cả repository predicate lẫn cache version/eviction policy.
         var result = productRepository.searchVisible(
                 ProductStatus.ACTIVE,
                 query.query(),
@@ -50,6 +108,8 @@ public class CatalogQueryService {
                 pageable
         );
 
+        // Chuyển entity -> immutable read model TRƯỚC khi cache.
+        // Tuyệt đối không cache Product entity vì entity mang persistence semantics và có thể có lazy association.
         return new CatalogPage(
                 result.getContent().stream().map(this::toSummary).toList(),
                 result.getNumber(),
@@ -62,8 +122,17 @@ public class CatalogQueryService {
     }
 
     /**
-     * Product detail là read-heavy path tự nhiên và slug là cache key ổn định.
-     * Exception "not found" không được cache vì @Cacheable chỉ lưu khi method trả về bình thường.
+     * Lấy chi tiết một product đang ACTIVE theo slug.
+     *
+     * <p>Slug là natural public identifier nên có thể dùng trực tiếp làm key. Cache namespace đã có prefix/version,
+     * nên key thực tế trong Redis có dạng:</p>
+     * <pre>
+     * relic:v8:catalog-product-v1::obsidian-relay-model
+     * </pre>
+     *
+     * <p>Trường hợp không tìm thấy product sẽ ném {@link CatalogProductNotFoundException}. Vì method không trả về
+     * bình thường nên Spring Cache không PUT một negative/null entry. Điều này giúp một product mới được tạo sau đó
+     * không bị "kẹt 404" chỉ vì trước đó đã từng lookup thất bại.</p>
      */
     @Cacheable(cacheNames = CatalogCacheNames.PRODUCT, key = "#p0")
     public ProductSummary findBySlug(String slug) {
@@ -73,7 +142,11 @@ public class CatalogQueryService {
     }
 
     /**
-     * Collection taxonomy thay đổi ít hơn product price/status nên cache này có TTL dài hơn.
+     * Trả danh sách collection đang active.
+     *
+     * <p>Method không có tham số nên dùng key cố định {@code all}. Collection taxonomy đổi hiếm hơn product
+     * price/status, vì vậy infrastructure cho cache này TTL dài hơn. Nếu sau này API có locale/filter khác nhau,
+     * không được tiếp tục dùng một key {@code all}; các input ảnh hưởng kết quả phải trở thành một phần cache identity.</p>
      */
     @Cacheable(cacheNames = CatalogCacheNames.COLLECTIONS, key = "'all'")
     public List<CollectionSummary> listCollections() {
@@ -83,6 +156,12 @@ public class CatalogQueryService {
                 .toList();
     }
 
+    /**
+     * Tạo snapshot read-only dùng cho UI/cache.
+     *
+     * <p>Giữ mapping trong application service giúp cache value không phụ thuộc JPA entity serializer.
+     * Khi cache HIT, toàn bộ object graph cần thiết đã nằm trong {@link ProductSummary}; không cần mở persistence context.</p>
+     */
     private ProductSummary toSummary(Product product) {
         return new ProductSummary(
                 product.getId(),
@@ -98,6 +177,9 @@ public class CatalogQueryService {
         );
     }
 
+    /**
+     * Collection cũng được map thành record nhỏ thay vì nhét {@link ProductCollection} entity vào cache payload.
+     */
     private CollectionSummary toCollectionSummary(ProductCollection collection) {
         return new CollectionSummary(collection.getSlug(), collection.getName(), collection.getDescription());
     }

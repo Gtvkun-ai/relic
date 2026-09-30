@@ -1,6 +1,7 @@
 package com.relic.catalog;
 
 import com.relic.catalog.application.CatalogCacheNames;
+import com.relic.catalog.CatalogProducts;
 import com.relic.catalog.application.CatalogQuery;
 import com.relic.catalog.application.CatalogQueryService;
 import com.relic.catalog.application.CatalogSort;
@@ -30,12 +31,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Integration test V8: PostgreSQL thật + Redis thật + Spring Cache proxy thật.
  *
- * <p>Test này không mock repository/cache. Nó chứng minh bốn chuyện quan trọng:</p>
+ * <p>Test này không mock repository/cache. Nó chứng minh các invariant quan trọng của V8:</p>
  * <ol>
  *     <li>query lần đầu đọc PostgreSQL và materialize JSON value trong Redis;</li>
  *     <li>query lần sau có thể trả snapshot cũ từ cache dù DB đã đổi trực tiếp;</li>
  *     <li>evict cache làm lần đọc tiếp theo quay lại source of truth;</li>
- *     <li>TTL thực sự tồn tại trên Redis key, không chỉ nằm trong comment/config Java.</li>
+ *     <li>TTL thực sự tồn tại trên Redis key, không chỉ nằm trong comment/config Java;</li>
+ *     <li>equivalent search query dùng chung canonical SHA-256 key;</li>
+ *     <li>typed serializer của collection deserialize đúng record thay vì raw Map;</li>
+ *     <li>CatalogProducts dùng cho transaction bỏ qua stale UI cache và đọc PostgreSQL hiện tại.</li>
  * </ol>
  */
 @SpringBootTest(properties = {
@@ -52,6 +56,12 @@ class CatalogRedisCacheIntegrationTest {
 
     @Autowired
     private CatalogQueryService catalogQueryService;
+
+    /**
+     * Public contract liên-module của Catalog. Autowire ở đây để chứng minh nó KHÔNG đi qua Redis cache UI.
+     */
+    @Autowired
+    private CatalogProducts catalogProducts;
 
     @Autowired
     private ProductRepository productRepository;
@@ -121,6 +131,37 @@ class CatalogRedisCacheIntegrationTest {
 
         var refreshed = catalogQueryService.findBySlug(product.getSlug());
         assertThat(refreshed.price()).isEqualByComparingTo("1690000.00");
+    }
+
+
+    @Test
+    void transactionalCatalogContractBypassesStaleUiCacheAndReadsCurrentPostgresPrice() {
+        var product = seedProduct(
+                "price-boundary-proof",
+                "Price Boundary Proof",
+                "Product used to prove UI cache is not transaction truth",
+                "1490000.00"
+        );
+
+        // Bước 1: warm product-detail cache ở giá cũ. Từ thời điểm này Redis giữ snapshot 1.490.000.
+        var uiSnapshot = catalogQueryService.findBySlug(product.getSlug());
+        assertThat(uiSnapshot.price()).isEqualByComparingTo("1490000.00");
+
+        // Bước 2: giả lập merchant/admin đổi giá trực tiếp ở source of truth.
+        jdbcTemplate.update(
+                "update products set price = ?, updated_at = now() where id = ?",
+                new BigDecimal("1690000.00"),
+                product.getId()
+        );
+
+        // Bước 3: UI read path vẫn HIT cache và nhìn snapshot cũ trong TTL. Đây là behavior được chấp nhận.
+        assertThat(catalogQueryService.findBySlug(product.getSlug()).price())
+                .isEqualByComparingTo("1490000.00");
+
+        // Bước 4: contract dùng cho Cart/Ordering phải bỏ qua Redis và đọc PostgreSQL hiện tại.
+        // Nếu ai đó lỡ thêm @Cacheable vào CatalogProductsAdapter, assertion này sẽ bắt được regression.
+        var transactionView = catalogProducts.findSellableProduct(product.getId()).orElseThrow();
+        assertThat(transactionView.price()).isEqualByComparingTo("1690000.00");
     }
 
     @Test

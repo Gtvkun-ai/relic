@@ -393,8 +393,9 @@ Test chứng minh:
 2. Redis key có TTL thật;
 3. DB đổi trực tiếp nhưng cache HIT trả snapshot cũ;
 4. eviction khiến request quay về PostgreSQL;
-5. equivalent search query sinh một key;
-6. collection nằm namespace riêng.
+5. equivalent search query sinh một canonical SHA-256 key;
+6. collection nằm namespace riêng và typed serializer trả đúng `CollectionSummary`;
+7. `CatalogProducts` dùng cho transaction bỏ qua stale UI cache và đọc giá hiện tại từ PostgreSQL.
 
 `RedisTestcontainersConfiguration` dùng:
 
@@ -404,6 +405,29 @@ GenericContainer<?> redis
 ```
 
 Spring Boot tự đưa host/port container vào Data Redis connection.
+
+### Redis outage integration test
+
+`CatalogRedisFailOpenIntegrationTest` cố ý **không** chạy Redis container. Nó bật Redis cache nhưng trỏ tới một endpoint local không có service và đặt timeout ngắn.
+
+Test chứng minh:
+
+```text
+Redis GET lỗi
+   ↓
+CacheErrorHandler bỏ qua lỗi
+   ↓
+PostgreSQL vẫn trả data
+   ↓
+Redis PUT lỗi cũng không làm request fail
+```
+
+Sau lần đọc đầu, test sửa trực tiếp giá trong PostgreSQL rồi gọi lại. Kết quả mới phải được trả về, chứng minh request thực sự fallback DB chứ không dựa vào một cache cục bộ khác.
+
+### Unit test config/key
+
+- `CatalogSearchCacheKeyGeneratorTest`: chứng minh case/BigDecimal scale tương đương dùng cùng key, nhưng page/sort khác nhau tạo key khác.
+- `CatalogCachePropertiesTest`: chứng minh default TTL/prefix, normalize prefix và reject TTL không dương.
 
 ---
 
@@ -452,3 +476,57 @@ stale price/status
 V8 vì vậy chỉ cache **public read model phục vụ UI**, không cache **business verification contract**.
 
 Đây là ranh giới quan trọng nhất của V8.
+
+---
+
+## 12. Bản đồ file V8 cho người mới đọc repo
+
+Đọc theo thứ tự này sẽ dễ hiểu nhất:
+
+```text
+1. catalog/application/CatalogQueryService.java
+   -> thấy use-case nào được @Cacheable và boundary UI cache.
+
+2. catalog/application/CatalogCacheNames.java
+   -> thấy namespace/version của từng cache.
+
+3. catalog/infrastructure/cache/CatalogSearchCacheKeyGenerator.java
+   -> thấy cách search input được canonicalize + SHA-256.
+
+4. catalog/infrastructure/cache/CatalogCacheProperties.java
+   -> thấy TTL/prefix là operational policy và được validate ra sao.
+
+5. catalog/infrastructure/cache/CatalogRedisCacheConfiguration.java
+   -> thấy RedisCacheManager, serializer, TTL và fail-open policy nối lại với nhau.
+
+6. application.yml
+   -> thấy Redis host/port/password/timeout và TTL override bằng env.
+
+7. infra/docker-compose.yml
+   -> thấy Redis local không persistence, maxmemory 128MB, allkeys-lru.
+
+8. CatalogRedisCacheIntegrationTest.java
+   -> chứng minh HIT/MISS/TTL/JSON/eviction/canonical key và transaction boundary.
+
+9. CatalogRedisFailOpenIntegrationTest.java
+   -> chứng minh Redis chết vẫn đọc PostgreSQL được.
+
+10. CatalogCachePropertiesTest.java + CatalogSearchCacheKeyGeneratorTest.java
+    -> unit test các rule nhỏ, nhanh, deterministic.
+```
+
+### Acceptance checklist V8
+
+V8 chỉ nên được coi là xong khi teammate giải thích được các câu sau mà không đọc thuộc lòng:
+
+- Redis đang cache **read model nào**, và vì sao đúng workload?
+- Vì sao `CatalogProducts` không được cache?
+- Search key gồm những field nào và vì sao cần canonicalization?
+- Vì sao cache value là DTO record chứ không phải JPA entity?
+- Vì sao collection cần typed `List<CollectionSummary>` serializer?
+- Khi Redis chết, request đi theo đường nào?
+- TTL của search/product/collections khác nhau vì lý do gì?
+- Vì sao local Redis cố ý không persistence?
+- V9 có write command thì invalidation phải xảy ra trước hay sau commit?
+
+Nếu trả lời được các câu này và test xanh thì implementation không chỉ “chạy được Redis” mà còn đúng boundary kiến trúc của RELIC.

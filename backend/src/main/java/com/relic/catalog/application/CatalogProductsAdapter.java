@@ -10,10 +10,27 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Adapter biến model nội bộ của Catalog thành các contract công khai nhỏ.
+ * Adapter triển khai public contract {@link CatalogProducts} mà các module khác được phép dùng.
  *
- * <p>Class cố ý package-private: module khác chỉ được inject {@link CatalogProducts},
- * không được gọi thẳng adapter/repository.</p>
+ * <h2>V8: class này CỐ Ý không cache</h2>
+ * <p>Đây là điểm rất dễ làm sai khi thêm Redis. {@link CatalogQueryService} phục vụ storefront/UI nên có thể chấp nhận
+ * eventual freshness ngắn. Nhưng {@code CatalogProducts} được Cart/Ordering dùng như business verification boundary:</p>
+ * <pre>
+ * Cart / Ordering
+ *      |
+ * CatalogProducts
+ *      |
+ * ProductRepository
+ *      |
+ * PostgreSQL
+ * </pre>
+ *
+ * <p>Nếu thêm {@code @Cacheable} vào adapter này, một giá/status cũ trong Redis có thể lọt vào checkout. Vì vậy V8 chỉ cache
+ * read model công khai; contract liên-module này luôn đọc source of truth.</p>
+ *
+ * <h2>Vì sao class package-private?</h2>
+ * <p>Module khác chỉ được phụ thuộc vào interface {@link CatalogProducts}. Chúng không được biết adapter cụ thể hay lấy
+ * {@link ProductRepository} trực tiếp. Điều đó giữ public surface của Catalog nhỏ và ngăn persistence detail rò sang module khác.</p>
  */
 @Component
 @Transactional(readOnly = true)
@@ -25,6 +42,10 @@ class CatalogProductsAdapter implements CatalogProducts {
         this.productRepository = productRepository;
     }
 
+    /**
+     * Inventory chỉ cần edition metadata của product ACTIVE nên contract trả đúng lượng dữ liệu tối thiểu đó.
+     * Không reuse {@link CatalogModels.ProductSummary} chỉ vì nó đã tồn tại; read model UI và business contract có mục đích khác nhau.
+     */
     @Override
     public Optional<ProductReference> findActiveProduct(UUID productId) {
         return productRepository.findByIdAndStatus(productId, ProductStatus.ACTIVE)
@@ -35,6 +56,11 @@ class CatalogProductsAdapter implements CatalogProducts {
                 ));
     }
 
+    /**
+     * Cart/Ordering lấy snapshot tên/giá hiện hành trực tiếp từ PostgreSQL.
+     *
+     * <p>Đặc biệt với checkout, caller phải xem đây là dữ liệu revalidation hiện tại, không phải giá đã cache từ storefront.</p>
+     */
     @Override
     public Optional<SellableProduct> findSellableProduct(UUID productId) {
         return productRepository.findByIdAndStatus(productId, ProductStatus.ACTIVE)
