@@ -2,6 +2,7 @@ package com.relic.identity.api;
 
 import com.relic.identity.IdentityContext;
 import com.relic.identity.application.IdentityAuthenticationService;
+import com.relic.identity.application.GoogleAuthenticationService;
 import com.relic.identity.application.IdentityModels.AccountView;
 import com.relic.identity.application.IdentityModels.AuthResult;
 import jakarta.validation.Valid;
@@ -22,13 +23,16 @@ public class IdentityController {
 
     private final IdentityAuthenticationService authenticationService;
     private final IdentityContext identityContext;
+    private final GoogleAuthenticationService googleAuth;
 
     public IdentityController(
             IdentityAuthenticationService authenticationService,
-            IdentityContext identityContext
+            IdentityContext identityContext,
+            GoogleAuthenticationService googleAuth
     ) {
         this.authenticationService = authenticationService;
         this.identityContext = identityContext;
+        this.googleAuth = googleAuth;
     }
 
     @PostMapping("/register")
@@ -42,6 +46,18 @@ public class IdentityController {
         return authenticationService.login(request.email(), request.password());
     }
 
+    /** Google Identity Services ID token -> internal RELIC JWT. */
+    @PostMapping("/google")
+    public AuthResult google(@Valid @RequestBody GoogleLoginRequest request) {
+        return googleAuth.signIn(request.idToken());
+    }
+
+    /** Requires the user to be logged in with a RELIC Bearer JWT first. */
+    @PostMapping("/google/link")
+    public AccountView linkGoogle(@Valid @RequestBody GoogleLoginRequest request) {
+        return googleAuth.link(request.idToken());
+    }
+
     @GetMapping("/me")
     public AccountView me() {
         var actor = identityContext.requireCurrentActor();
@@ -52,6 +68,11 @@ public class IdentityController {
     public record RegisterRequest(
             @NotBlank @Email @Size(max = 320) String email,
             @NotBlank @Size(min = 8, max = 72) String password
+    ) {
+    }
+
+    public record GoogleLoginRequest(
+            @NotBlank String idToken
     ) {
     }
 

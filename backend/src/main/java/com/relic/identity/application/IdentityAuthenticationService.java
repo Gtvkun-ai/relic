@@ -57,7 +57,8 @@ public class IdentityAuthenticationService {
 
         // Cố ý dùng cùng một lỗi cho email không tồn tại / password sai / account disabled
         // để API không trở thành công cụ dò tài khoản.
-        if (!passwordEncoder.matches(rawPassword, account.getPasswordHash())) {
+        if (account.getPasswordHash() == null
+                || !passwordEncoder.matches(rawPassword, account.getPasswordHash())) {
             throw invalidCredentials();
         }
 
@@ -71,7 +72,7 @@ public class IdentityAuthenticationService {
                 .orElseThrow(IdentityException::accountNotFound);
     }
 
-    private AuthResult authenticated(UserAccount account) {
+    AuthResult authenticated(UserAccount account) {
         var token = tokenService.issue(account);
         return new AuthResult(
                 "Bearer",

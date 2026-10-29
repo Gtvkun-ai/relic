@@ -17,6 +17,7 @@ public class IdentityExceptionHandler {
         var status = switch (exception.getReason()) {
             case EMAIL_ALREADY_EXISTS -> HttpStatus.CONFLICT;
             case ACCOUNT_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case GOOGLE_EMAIL_ALREADY_REGISTERED, GOOGLE_ALREADY_LINKED -> HttpStatus.CONFLICT;
         };
         return ResponseEntity.status(status).body(ApiError.of(status, exception.getMessage()));
     }
@@ -24,7 +25,10 @@ public class IdentityExceptionHandler {
     @ExceptionHandler(BadCredentialsException.class)
     ResponseEntity<ApiError> badCredentials(BadCredentialsException exception) {
         var status = HttpStatus.UNAUTHORIZED;
-        return ResponseEntity.status(status).body(ApiError.of(status, "Invalid email or password"));
+        var message = "Invalid email or password".equals(exception.getMessage())
+                ? "Invalid email or password"
+                : "Google authentication failed";
+        return ResponseEntity.status(status).body(ApiError.of(status, message));
     }
 
     public record ApiError(Instant timestamp, int status, String error, String message) {

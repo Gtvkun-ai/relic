@@ -114,6 +114,10 @@ relic:
     # Không có admin mặc định. Muốn demo RBAC local thì truyền cả hai env này.
     bootstrap-admin-email: ${RELIC_BOOTSTRAP_ADMIN_EMAIL:}
     bootstrap-admin-password: ${RELIC_BOOTSTRAP_ADMIN_PASSWORD:}
+    # Public OAuth Web Client ID, must match frontend VITE_GOOGLE_CLIENT_ID.
+    # Empty disables Google sign-in until configured in Google Cloud Console.
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
   catalog:
     cache:
       # TTL là operational policy, không phải business rule. Checkout không tin cache nên storefront

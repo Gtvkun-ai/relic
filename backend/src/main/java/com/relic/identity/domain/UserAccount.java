@@ -35,7 +35,7 @@ public class UserAccount {
     @Column(nullable = false, unique = true, length = 320)
     private String email;
 
-    @Column(name = "password_hash", nullable = false, length = 255)
+    @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
@@ -58,16 +58,21 @@ public class UserAccount {
         // Dành cho JPA.
     }
 
-    private UserAccount(UUID id, String email, String passwordHash) {
+    private UserAccount(UUID id, String email, String passwordHash, boolean googleOnly) {
         this.id = Objects.requireNonNull(id);
         this.email = normalizeEmail(email);
-        this.passwordHash = requireText(passwordHash, "passwordHash");
+        this.passwordHash = googleOnly ? null : requireText(passwordHash, "passwordHash");
         this.status = AccountStatus.ACTIVE;
         this.roles.add(UserRole.CUSTOMER);
     }
 
     public static UserAccount register(String email, String passwordHash) {
-        return new UserAccount(UUID.randomUUID(), email, passwordHash);
+        return new UserAccount(UUID.randomUUID(), email, passwordHash, false);
+    }
+
+    /** Tài khoản Google-only không có mật khẩu nội bộ. */
+    public static UserAccount registerGoogle(String email) {
+        return new UserAccount(UUID.randomUUID(), email, null, true);
     }
 
     /** Chỉ application service/admin bootstrap nên dùng; không expose API tự nâng quyền. */

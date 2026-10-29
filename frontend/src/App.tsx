@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { fetchCatalog, type CatalogProduct } from './api-catalog'
+import GoogleLoginButton from './GoogleLoginButton'
+import { clearSession, postAuth, readSession, saveSession, type AccountView, type AuthResult } from './auth'
 import './App.css'
 
 type HealthState = 'checking' | 'online' | 'offline'
@@ -11,6 +13,7 @@ type HealthResponse = {
 }
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
+const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ''
 
 function formatPrice(value: number, currency: string) {
   return new Intl.NumberFormat('vi-VN', {
@@ -25,6 +28,55 @@ function App() {
   const [serviceName, setServiceName] = useState('relic-backend')
   const [catalogState, setCatalogState] = useState<CatalogState>('loading')
   const [products, setProducts] = useState<CatalogProduct[]>([])
+  const [auth, setAuth] = useState<AuthResult | null>(readSession)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
+  const [authError, setAuthError] = useState('')
+  const [authSuccess, setAuthSuccess] = useState('')
+
+  const onGoogleCredential = useCallback(async (idToken: string) => {
+    setAuthBusy(true)
+    setAuthError('')
+    setAuthSuccess('')
+    try {
+      if (auth) {
+        await postAuth<AccountView>(apiBaseUrl, 'google/link', { idToken }, auth.accessToken)
+        setAuthSuccess('Đã liên kết tài khoản Google thành công.')
+      } else {
+        const result = await postAuth<AuthResult>(apiBaseUrl, 'google', { idToken })
+        saveSession(result)
+        setAuth(result)
+        setAuthSuccess('Đăng nhập Google thành công.')
+      }
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Google Login thất bại')
+    } finally { setAuthBusy(false) }
+  }, [auth])
+
+  const onPasswordLogin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setAuthBusy(true)
+    setAuthError('')
+    setAuthSuccess('')
+    try {
+      const result = await postAuth<AuthResult>(apiBaseUrl, 'login', { email, password })
+      saveSession(result)
+      setAuth(result)
+      setPassword('')
+      setAuthSuccess('Đăng nhập thành công.')
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Không thể đăng nhập')
+    } finally { setAuthBusy(false) }
+  }
+
+  const onLogout = () => {
+    clearSession()
+    setAuth(null)
+    setAuthError('')
+    setAuthSuccess('Đã đăng xuất RELIC.')
+  }
+
 
   useEffect(() => {
     let isMounted = true
@@ -81,6 +133,7 @@ function App() {
         </a>
         <nav aria-label="Primary navigation">
           <a href="#catalog">Catalog</a>
+          <a href="#access">Account</a>
           <a href="#architecture">Architecture</a>
           <a href="#system">System</a>
         </nav>
@@ -104,6 +157,52 @@ function App() {
               {healthLabel}
             </span>
           </div>
+        </section>
+
+        <section className="auth-section" id="access" aria-labelledby="auth-title">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">IDENTITY / GOOGLE OPENID CONNECT</p>
+              <h2 id="auth-title">Your RELIC account</h2>
+            </div>
+            <span className="section-index">AUTH / 01</span>
+          </div>
+          <div className="auth-grid">
+            <div className="auth-panel">
+              <h3>{auth ? 'Liên kết Google' : 'Đăng nhập với Google'}</h3>
+              <p className="auth-copy">{auth
+                ? 'Liên kết Google với tài khoản đang đăng nhập để lần sau vào RELIC bằng một cú nhấp.'
+                : 'Sử dụng Google để đăng nhập hoặc tạo tài khoản CUSTOMER mới.'}</p>
+              <GoogleLoginButton
+                clientId={googleClientId}
+                isLinking={Boolean(auth)}
+                onCredential={onGoogleCredential}
+              />
+            </div>
+            <div className="auth-panel">
+              {auth ? (
+                <>
+                  <h3>Đã đăng nhập</h3>
+                  <p className="auth-account-email">{auth.account.email}</p>
+                  <p className="auth-copy">Quyền: {auth.account.roles.join(', ')} · JWT RELIC</p>
+                  <button className="auth-submit" type="button" onClick={onLogout}>Đăng xuất</button>
+                </>
+              ) : (
+                <>
+                  <h3>Đăng nhập bằng mật khẩu</h3>
+                  <p className="auth-copy">Dành cho tài khoản RELIC cũ. Sau khi đăng nhập có thể liên kết Google.</p>
+                  <form className="auth-form" onSubmit={onPasswordLogin}>
+                    <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" /></label>
+                    <label>Mật khẩu<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required autoComplete="current-password" /></label>
+                    <button className="auth-submit" type="submit" disabled={authBusy}>Đăng nhập</button>
+                  </form>
+                </>
+              )}
+            </div>
+          </div>
+          {authBusy && <p className="auth-hint" role="status">Đang xác thực…</p>}
+          {authError && <p className="auth-error" role="alert">{authError}</p>}
+          {authSuccess && <p className="auth-success" role="status">{authSuccess}</p>}
         </section>
 
         <section className="catalog-section" id="catalog" aria-labelledby="catalog-title">
