@@ -77,6 +77,15 @@ services:
       retries: 10
       start_period: 5s
 
+  # SMTP giả lập cho demo Spring Email; không gửi email ra Internet.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: relic-mailpit
+    profiles: [mail]
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
 volumes:
   relic-postgres-data:
   relic-rabbitmq-data:

@@ -103,6 +103,15 @@ public class Product {
         );
     }
 
+    /** Sửa metadata sản phẩm; edition size phải được kiểm soát cả ở Inventory nếu đã bán. */
+    public void updateDetails(String name, String description, BigDecimal price) {
+        this.name = requireText(name, "name");
+        this.description = requireText(description, "description");
+        this.price = requirePositive(price);
+    }
+
+    public void archive() { this.status = ProductStatus.ARCHIVED; }
+
     @PrePersist
     void onCreate() {
         var now = Instant.now();

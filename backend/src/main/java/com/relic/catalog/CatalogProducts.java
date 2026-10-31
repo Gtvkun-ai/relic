@@ -12,6 +12,8 @@ import java.util.UUID;
  */
 public interface CatalogProducts {
 
+    java.util.List<ProductReference> listActiveEditions();
+
     /** Contract tối thiểu cho Inventory: chỉ cần edition metadata. */
     Optional<ProductReference> findActiveProduct(UUID productId);
 

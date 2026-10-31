@@ -31,6 +31,17 @@ spring:
       repositories:
         enabled: false
 
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/relic}
     username: ${SPRING_DATASOURCE_USERNAME:relic}
@@ -118,6 +129,18 @@ relic:
     # Empty disables Google sign-in until configured in Google Cloud Console.
     google:
       client-id: ${GOOGLE_CLIENT_ID:}
+  mail:
+    enabled: ${RELIC_MAIL_ENABLED:false}
+    from: ${RELIC_MAIL_FROM:no-reply@relic.local}
+  ordering:
+    expiry-check-delay-ms: ${RELIC_RESERVATION_EXPIRY_INTERVAL_MS:60000}
+  payment:
+    vnpay:
+      tmn-code: ${VNPAY_TMN_CODE:}
+      hash-secret: ${VNPAY_HASH_SECRET:}
+      pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      return-url: ${VNPAY_RETURN_URL:http://localhost:8080/api/v1/payments/vnpay/return}
+      frontend-url: ${RELIC_FRONTEND_URL:http://localhost:5173/}
   catalog:
     cache:
       # TTL là operational policy, không phải business rule. Checkout không tin cache nên storefront

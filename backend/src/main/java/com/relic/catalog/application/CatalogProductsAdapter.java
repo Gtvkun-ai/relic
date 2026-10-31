@@ -47,6 +47,14 @@ class CatalogProductsAdapter implements CatalogProducts {
      * Không reuse {@link CatalogModels.ProductSummary} chỉ vì nó đã tồn tại; read model UI và business contract có mục đích khác nhau.
      */
     @Override
+    public java.util.List<ProductReference> listActiveEditions() {
+        return productRepository.findAll().stream()
+                .filter(product -> product.getStatus() == ProductStatus.ACTIVE && product.isLimitedEdition())
+                .map(product -> new ProductReference(product.getId(), true, product.getEditionSize()))
+                .toList();
+    }
+
+    @Override
     public Optional<ProductReference> findActiveProduct(UUID productId) {
         return productRepository.findByIdAndStatus(productId, ProductStatus.ACTIVE)
                 .map(product -> new ProductReference(

@@ -18,6 +18,17 @@ public class IdentityAdminService {
         this.accounts = accounts;
     }
 
+    /** Chỉ admin có thể cấp MERCHANT; không nhận role tùy ý từ payload. */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional
+    public AccountView grantMerchant(java.util.UUID userId) {
+        var user = accounts.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+        if (!user.isActive()) throw new IllegalStateException("Disabled user cannot be promoted");
+        user.grantRole(com.relic.identity.domain.UserRole.MERCHANT);
+        return AccountView.from(accounts.save(user));
+    }
+
     /**
      * RBAC đặt ở service, không chỉ ở controller.
      * Nếu sau này service được gọi từ GraphQL/batch/internal adapter thì rule ADMIN vẫn còn hiệu lực.

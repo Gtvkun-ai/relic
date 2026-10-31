@@ -7,6 +7,8 @@ import com.relic.identity.IdentityContext;
 import com.relic.inventory.InventoryOperationException;
 import com.relic.inventory.InventoryOperations;
 import com.relic.ordering.domain.Order;
+import com.relic.ordering.OrderPayments;
+import com.relic.ordering.OrderPaymentException;
 import com.relic.ordering.domain.OrderLineSnapshot;
 import com.relic.ordering.events.OrderCancelled;
 import com.relic.ordering.events.OrderConfirmed;
@@ -46,7 +48,7 @@ import java.util.UUID;
  * tồn tại bền để listener bất đồng bộ xử lý sau commit.</p>
  */
 @Service
-public class OrderingService {
+public class OrderingService implements OrderPayments {
 
     private final OrderRepository orders;
     private final CartOperations carts;
@@ -134,6 +136,26 @@ public class OrderingService {
     }
 
     @Transactional(readOnly = true)
+    @PreAuthorize("hasAnyRole('ADMIN','MERCHANT')")
+    public List<OrderingModels.OrderView> allOrders() {
+        return orders.findAllByOrderByCreatedAtDesc().stream().map(this::toView).toList();
+    }
+
+    /** Job gọi với mỗi order một transaction; khóa row để không tranh chấp với payment start. */
+    @Transactional
+    public void expireUnstartedOrder(UUID orderId) {
+        var optional = orders.findLockedByIdForExpiry(orderId);
+        if (optional.isEmpty()) return;
+        var order = optional.get();
+        if (!order.isUnpaidReservationExpired(Instant.now())) return;
+        order.cancel();
+        order.getItems().forEach(item -> inventory.release(item.getProductId(), item.getQuantity()));
+        orders.saveAndFlush(order);
+        domainEvents.publishEvent(new OrderCancelled(UUID.randomUUID(), order.getId(),
+                order.getOwnerId(), order.getCancelledAt()));
+    }
+
+    @Transactional(readOnly = true)
     @PreAuthorize("hasRole('CUSTOMER')")
     public List<OrderingModels.OrderView> currentCustomersOrders() {
         var ownerId = identityContext.requireCurrentActor().userId();
@@ -156,6 +178,9 @@ public class OrderingService {
     @PreAuthorize("hasAnyRole('MERCHANT','ADMIN')")
     public OrderingModels.OrderView confirm(UUID orderId) {
         var order = loadAny(orderId);
+        if (order.isOnlinePaymentStarted()) {
+            throw OrderingException.invalidState(orderId, "Online payment can only be confirmed through verified VNPay IPN");
+        }
         try {
             // CORE INVARIANT: transition CONFIRMED và trừ stock thật phải cùng transaction.
             order.confirm();
@@ -190,6 +215,9 @@ public class OrderingService {
                 : orders.findDetailedByIdAndOwnerId(orderId, actor.userId())
                         .orElseThrow(() -> OrderingException.orderNotFound(orderId));
 
+        if (order.isOnlinePaymentStarted()) {
+            throw OrderingException.invalidState(orderId, "Online payment pending; cancellation requires provider reconciliation");
+        }
         try {
             // CORE INVARIANT: cancel và release reservation phải thành công/rollback cùng nhau.
             order.cancel();
@@ -210,6 +238,51 @@ public class OrderingService {
             throw mapInventory(inventoryError);
         } catch (OptimisticLockingFailureException concurrent) {
             throw OrderingException.concurrentModification(concurrent);
+        }
+    }
+
+    @Override
+    @Transactional
+    public PayableOrder beginOnlinePayment(UUID orderId, UUID customerId) {
+        var order = orders.findLockedById(orderId)
+                .orElseThrow(() -> new OrderPaymentException(OrderPaymentException.Reason.ORDER_NOT_FOUND, orderId, "Order not found"));
+        // Ownership validation at the service boundary, never trust an arbitrary orderId from frontend.
+        if (!order.getOwnerId().equals(customerId)) {
+            throw new OrderPaymentException(OrderPaymentException.Reason.ORDER_NOT_FOUND, orderId, "Order not found");
+        }
+        try {
+            order.beginOnlinePayment();
+            orders.saveAndFlush(order);
+            return new PayableOrder(order.getId(), order.getOwnerId(), order.getSubtotal(), order.getCurrency());
+        } catch (IllegalStateException e) {
+            throw new OrderPaymentException(OrderPaymentException.Reason.INVALID_STATE, orderId, e.getMessage());
+        }
+    }
+
+    @Override
+    @Transactional
+    public void settleOnlinePayment(UUID orderId, boolean succeeded) {
+        var order = orders.findLockedById(orderId)
+                .orElseThrow(() -> new OrderPaymentException(OrderPaymentException.Reason.ORDER_NOT_FOUND, orderId, "Order not found"));
+        if (!order.isOnlinePaymentStarted()) {
+            throw new OrderPaymentException(OrderPaymentException.Reason.INVALID_STATE, orderId, "Order was not initiated with online payment");
+        }
+        try {
+            if (succeeded) {
+                order.confirm();
+                order.getItems().forEach(item -> inventory.commit(item.getProductId(), item.getQuantity()));
+                orders.saveAndFlush(order);
+                domainEvents.publishEvent(new OrderConfirmed(UUID.randomUUID(), order.getId(),
+                        order.getOwnerId(), order.getConfirmedAt()));
+            } else {
+                order.cancel();
+                order.getItems().forEach(item -> inventory.release(item.getProductId(), item.getQuantity()));
+                orders.saveAndFlush(order);
+                domainEvents.publishEvent(new OrderCancelled(UUID.randomUUID(), order.getId(),
+                        order.getOwnerId(), order.getCancelledAt()));
+            }
+        } catch (IllegalStateException invalidState) {
+            throw new OrderPaymentException(OrderPaymentException.Reason.INVALID_STATE, orderId, invalidState.getMessage());
         }
     }
 

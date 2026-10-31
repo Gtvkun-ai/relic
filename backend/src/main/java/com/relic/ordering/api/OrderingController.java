@@ -23,6 +23,9 @@ public class OrderingController {
         this.orderingService = orderingService;
     }
 
+    @GetMapping("/admin")
+    List<OrderingModels.OrderView> allOrders() { return orderingService.allOrders(); }
+
     @PostMapping("/checkout")
     @ResponseStatus(HttpStatus.CREATED)
     OrderingModels.OrderView checkout() {

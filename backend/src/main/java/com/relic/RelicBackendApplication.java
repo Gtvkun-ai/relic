@@ -25,6 +25,7 @@ import org.springframework.scheduling.annotation.EnableAsync;
  * sau khi listener xử lý thành công.</p>
  */
 @EnableAsync
+@org.springframework.scheduling.annotation.EnableScheduling
 @SpringBootApplication
 public class RelicBackendApplication {
 

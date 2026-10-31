@@ -18,6 +18,6 @@
  */
 @org.springframework.modulith.ApplicationModule(
         displayName = "Notification",
-        allowedDependencies = {"ordering::events"}
+        allowedDependencies = {"ordering::events", "identity"}
 )
 package com.relic.notification;

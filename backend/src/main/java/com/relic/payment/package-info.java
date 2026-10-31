@@ -1,3 +1,4 @@
-/** Payment là boundary cho payment provider; chưa tích hợp thanh toán thật ở giai đoạn này. */
-@org.springframework.modulith.ApplicationModule(displayName = "Payment")
+/** VNPay payment orchestration; uses only public Ordering/Identity contracts. */
+@org.springframework.modulith.ApplicationModule(
+        displayName = "Payment", allowedDependencies = {"ordering", "identity"})
 package com.relic.payment;

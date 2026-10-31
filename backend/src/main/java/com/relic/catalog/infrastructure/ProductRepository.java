@@ -23,9 +23,8 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
             from Product p
             left join p.collection c
             where p.status = :status
-              and (:query is null
-                   or lower(p.name) like lower(concat('%', :query, '%'))
-                   or lower(p.description) like lower(concat('%', :query, '%')))
+              and (lower(p.name) like lower(concat('%', coalesce(:query, ''), '%'))
+                   or lower(p.description) like lower(concat('%', coalesce(:query, ''), '%')))
               and (:collectionSlug is null or c.slug = :collectionSlug)
               and (:minPrice is null or p.price >= :minPrice)
               and (:maxPrice is null or p.price <= :maxPrice)

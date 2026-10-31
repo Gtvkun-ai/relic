@@ -44,6 +44,9 @@ public class Order {
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal subtotal;
 
+    @Column(name = "online_payment_started", nullable = false)
+    private boolean onlinePaymentStarted;
+
     @Version
     @Column(nullable = false)
     private long version;
@@ -62,6 +65,9 @@ public class Order {
 
     @Column(name = "cancelled_at")
     private Instant cancelledAt;
+
+    @Column(name = "reservation_expires_at", nullable = false)
+    private Instant reservationExpiresAt;
 
     protected Order() {
         // Dành cho JPA.
@@ -84,12 +90,33 @@ public class Order {
         order.ownerId = ownerId;
         order.sourceCartId = sourceCartId;
         order.status = OrderStatus.PENDING_CONFIRMATION;
+        order.reservationExpiresAt = Instant.now().plus(java.time.Duration.ofMinutes(15));
         order.currency = currency;
         lines.forEach(line -> order.items.add(OrderItem.from(order, line)));
         order.subtotal = order.items.stream()
                 .map(OrderItem::lineTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         return order;
+    }
+
+    /** Online payment is single-attempt; while pending, no user/admin can settle it. */
+    public void beginOnlinePayment() {
+        requirePending();
+        if (!Instant.now().isBefore(reservationExpiresAt)) {
+            throw new IllegalStateException("Reservation expired; checkout again");
+        }
+        if (onlinePaymentStarted) {
+            throw new IllegalStateException("Online payment already started for this order");
+        }
+        onlinePaymentStarted = true;
+        touch();
+    }
+
+    public boolean isOnlinePaymentStarted() { return onlinePaymentStarted; }
+    public Instant getReservationExpiresAt() { return reservationExpiresAt; }
+    public boolean isUnpaidReservationExpired(Instant now) {
+        return status == OrderStatus.PENDING_CONFIRMATION && !onlinePaymentStarted
+                && !now.isBefore(reservationExpiresAt);
     }
 
     /**
