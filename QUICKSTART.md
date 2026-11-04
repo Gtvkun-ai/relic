@@ -1,0 +1,106 @@
+# RELIC — Hướng Dẫn Khởi Động Nhanh (Quickstart)
+
+> **RELIC** là nền tảng e-commerce bản giới hạn (Collectible Editions) được xây dựng theo kiến trúc Modular Monolith (Spring Boot Java 21 + React Vite TypeScript + PostgreSQL + Redis + RabbitMQ + Mailpit).
+
+---
+
+## 1. Yêu cầu môi trường
+
+- **Docker Desktop** (hoặc Docker Engine + Compose)
+- **Java 21+** (JDK 21 hoặc mới hơn)
+- **Node.js 20+** & **npm**
+
+---
+
+## 2. Bước 1: Khởi động Hạ tầng Docker
+
+Từ thư mục gốc dự án:
+
+```powershell
+cd infra
+cp .env.example .env
+docker compose --profile mail up -d
+```
+
+Xác nhận 4 container đang chạy ở trạng thái `healthy`:
+
+```powershell
+docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+```
+
+| Dịch vụ | Cổng | Giao diện Web / URL |
+|---|---|---|
+| **PostgreSQL 17** | `5432` | `jdbc:postgresql://localhost:5432/relic` |
+| **Redis 8** | `6379` | Cache UI Catalog |
+| **RabbitMQ 4** | `5672`, `15672` | Management: [http://localhost:15672](http://localhost:15672) (User/Pass: `relic` / `relic_dev_password`) |
+| **Mailpit** | `1025`, `8025` | Webmail xem email gửi đi: [http://localhost:8025](http://localhost:8025) |
+
+---
+
+## 3. Bước 2: Khởi động Backend (Spring Boot)
+
+```powershell
+cd backend
+$env:RELIC_BOOTSTRAP_ADMIN_EMAIL="admin@relic.local"
+$env:RELIC_BOOTSTRAP_ADMIN_PASSWORD="admin-secret-2026"
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+```
+
+Khi backend khởi động lần đầu:
+- Flyway tự động migrate toàn bộ schema từ V1 đến V11 (`drops`, `certificates`).
+- Seed sẵn 4 sản phẩm lưu niệm giới hạn và 2 đợt mở bán (Drop).
+- Khởi tạo tài khoản quản trị `admin@relic.local`.
+
+Kiểm tra trạng thái backend: [http://localhost:8080/api/v1/health](http://localhost:8080/api/v1/health) → `{"status":"UP"}`
+
+---
+
+## 4. Bước 3: Khởi động Frontend (React + Vite)
+
+Trong một cửa sổ terminal mới:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Mở trình duyệt truy cập: [http://localhost:5173](http://localhost:5173)
+
+---
+
+## 5. Hướng dẫn Tunnel VNPay Sandbox (Thanh toán thực nghiệm)
+
+Để nhận webhook IPN từ VNPay về máy local trong quá trình demo:
+
+1. Chạy tunnel qua ngrok hoặc Cloudflare:
+   ```powershell
+   ngrok http 8080
+   ```
+2. Lấy URL tunnel (ví dụ: `https://abcd-1234.ngrok-free.app`) và cấu hình:
+   - IPN URL: `https://abcd-1234.ngrok-free.app/api/v1/payments/vnpay/ipn`
+   - Return URL: `https://abcd-1234.ngrok-free.app/api/v1/payments/vnpay/return`
+3. Cập nhật biến môi trường:
+   ```powershell
+   $env:VNPAY_TMN_CODE="<Mã Merchant VNPay Sandbox của bạn>"
+   $env:VNPAY_HASH_SECRET="<Chuỗi bí mật VNPay Sandbox của bạn>"
+   ```
+
+---
+
+## 6. Chạy Kiểm Thử Tự Động Toàn Diện
+
+### Toàn bộ Backend Test Suite:
+```powershell
+cd backend
+.\mvnw.cmd test "-Dspring.profiles.active=test" "-Duser.timezone=UTC"
+```
+*(Bao gồm: ModularArchitectureTest, Postgres Integration Tests, Cache Redis, VNPay HMAC-SHA512, Domain Events & Idempotent Notifications, Drops & Certificates)*
+
+### Frontend Typecheck & Build:
+```powershell
+cd frontend
+npx tsc -b
+npm run build
+```
+

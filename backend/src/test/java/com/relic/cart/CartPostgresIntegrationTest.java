@@ -13,6 +13,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -119,7 +120,7 @@ class CartPostgresIntegrationTest {
         var token = register("repricing@example.com", "password-123");
         add(token, productId, 1);
 
-        jdbc.update("update products set price = ?, updated_at = ? where id = ?", new BigDecimal("125.00"), Instant.now(), productId);
+        jdbc.update("update products set price = ?, updated_at = ? where id = ?", new BigDecimal("125.00"), Timestamp.from(Instant.now()), productId);
 
         mockMvc.perform(put("/api/v1/cart/items/{productId}", productId)
                         .header("Authorization", "Bearer " + token)
@@ -211,7 +212,7 @@ class CartPostgresIntegrationTest {
                             collection_id, limited_edition, edition_size, created_at, updated_at
                         ) values (?, ?, ?, ?, ?, ?, ?, null, false, null, ?, ?)
                         """,
-                id, slug, name, "Integration test product", price, currency, status, now, now
+                id, slug, name, "Integration test product", price, currency, status, Timestamp.from(now), Timestamp.from(now)
         );
         return id;
     }

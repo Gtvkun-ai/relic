@@ -4,6 +4,7 @@ import com.relic.notification.application.NotificationIntentType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -63,8 +64,8 @@ public class NotificationIntentStore {
                 orderId,
                 recipientUserId,
                 type.name(),
-                occurredAt,
-                Instant.now()
+                occurredAt != null ? Timestamp.from(occurredAt) : null,
+                Timestamp.from(Instant.now())
         );
         return affected == 1;
     }

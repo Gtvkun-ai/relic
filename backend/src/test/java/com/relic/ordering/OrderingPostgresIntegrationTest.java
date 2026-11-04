@@ -17,6 +17,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -88,7 +89,7 @@ class OrderingPostgresIntegrationTest {
         var buyer = register("price@example.com", "password-123");
         addToCart(buyer, productId, 1);
 
-        jdbc.update("update products set price = ?, updated_at = ? where id = ?", new BigDecimal("125.00"), Instant.now(), productId);
+        jdbc.update("update products set price = ?, updated_at = ? where id = ?", new BigDecimal("125.00"), Timestamp.from(Instant.now()), productId);
 
         mockMvc.perform(post("/api/v1/orders/checkout")
                         .header("Authorization", "Bearer " + buyer))
@@ -259,7 +260,7 @@ class OrderingPostgresIntegrationTest {
                     id, slug, name, description, price, currency, status,
                     collection_id, limited_edition, edition_size, created_at, updated_at
                 ) values (?, ?, ?, ?, ?, ?, ?, null, false, null, ?, ?)
-                """, id, slug, name, "Test product", price, currency, status, now, now);
+                """, id, slug, name, "Test product", price, currency, status, Timestamp.from(now), Timestamp.from(now));
         return id;
     }
 
@@ -268,7 +269,7 @@ class OrderingPostgresIntegrationTest {
         jdbc.update("""
                 insert into inventory_items(id, product_id, on_hand, reserved, version, created_at, updated_at)
                 values (?, ?, ?, 0, 0, ?, ?)
-                """, UUID.randomUUID(), productId, onHand, now, now);
+                """, UUID.randomUUID(), productId, onHand, Timestamp.from(now), Timestamp.from(now));
     }
 
     private static String extract(Pattern pattern, String body, String field) {

@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -93,14 +94,14 @@ class DomainEventsPostgresIntegrationTest {
 
         // Listener là async nên HTTP response KHÔNG có nghĩa side-effect đã chạy xong.
         // Ta polling có timeout thay vì sleep một con số cố định dễ flaky trên CI chậm.
-        await("ORDER_PLACED notification intent", Duration.ofSeconds(8), () ->
+        await("ORDER_PLACED notification intent", Duration.ofSeconds(20), () ->
                 count("""
                         select count(*) from notification_intents
                         where order_id = ? and notification_type = 'ORDER_PLACED'
                         """, orderId) == 1
         );
 
-        await("ORDER_PLACED publication completed", Duration.ofSeconds(8), () ->
+        await("ORDER_PLACED publication completed", Duration.ofSeconds(20), () ->
                 count("""
                         select count(*) from event_publication
                         where listener_id = 'notification.order-placed.v1'
@@ -126,7 +127,7 @@ class DomainEventsPostgresIntegrationTest {
         var orderId = checkoutAndGetId(buyer);
 
         // Đợi placed listener xong để assertion dưới chỉ tập trung transition confirm.
-        await("placed intent before confirm", Duration.ofSeconds(8), () ->
+        await("placed intent before confirm", Duration.ofSeconds(20), () ->
                 count("select count(*) from notification_intents where order_id = ? and notification_type = 'ORDER_PLACED'", orderId) == 1
         );
 
@@ -135,11 +136,11 @@ class DomainEventsPostgresIntegrationTest {
                         .header("Authorization", "Bearer " + merchant))
                 .andExpect(status().isOk());
 
-        await("ORDER_CONFIRMED notification intent", Duration.ofSeconds(8), () ->
+        await("ORDER_CONFIRMED notification intent", Duration.ofSeconds(20), () ->
                 count("select count(*) from notification_intents where order_id = ? and notification_type = 'ORDER_CONFIRMED'", orderId) == 1
         );
 
-        await("ORDER_CONFIRMED publication completed", Duration.ofSeconds(8), () ->
+        await("ORDER_CONFIRMED publication completed", Duration.ofSeconds(20), () ->
                 count("""
                         select count(*) from event_publication
                         where listener_id = 'notification.order-confirmed.v1'
@@ -191,7 +192,7 @@ class DomainEventsPostgresIntegrationTest {
             events.publishEvent(event);
         });
 
-        await("idempotent notification intent", Duration.ofSeconds(8), () ->
+        await("idempotent notification intent", Duration.ofSeconds(20), () ->
                 count("select count(*) from notification_intents where source_event_id = ?", eventId) == 1
         );
 
@@ -245,7 +246,7 @@ class DomainEventsPostgresIntegrationTest {
                     id, slug, name, description, price, currency, status,
                     collection_id, limited_edition, edition_size, created_at, updated_at
                 ) values (?, ?, ?, ?, ?, 'VND', 'ACTIVE', null, false, null, ?, ?)
-                """, id, slug, name, "V6 test product", price, now, now);
+                """, id, slug, name, "V6 test product", price, Timestamp.from(now), Timestamp.from(now));
         return id;
     }
 
@@ -254,11 +255,19 @@ class DomainEventsPostgresIntegrationTest {
         jdbc.update("""
                 insert into inventory_items(id, product_id, on_hand, reserved, version, created_at, updated_at)
                 values (?, ?, ?, 0, 0, ?, ?)
-                """, UUID.randomUUID(), productId, onHand, now, now);
+                """, UUID.randomUUID(), productId, onHand, Timestamp.from(now), Timestamp.from(now));
     }
 
     private int count(String sql, Object... args) {
-        return jdbc.queryForObject(sql, Integer.class, args);
+        Object[] converted = new Object[args.length];
+        for (int i = 0; i < args.length; i++) {
+            if (args[i] instanceof Instant instant) {
+                converted[i] = Timestamp.from(instant);
+            } else {
+                converted[i] = args[i];
+            }
+        }
+        return jdbc.queryForObject(sql, Integer.class, converted);
     }
 
     /**

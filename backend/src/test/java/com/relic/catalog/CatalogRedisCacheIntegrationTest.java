@@ -270,13 +270,39 @@ class CatalogRedisCacheIntegrationTest {
     }
 
     private String singleKey(String pattern) {
-        var keys = keys(pattern);
+        var deadline = System.currentTimeMillis() + 3000;
+        Set<String> keys = Set.of();
+        while (System.currentTimeMillis() < deadline) {
+            keys = keys(pattern);
+            if (!keys.isEmpty()) {
+                break;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         assertThat(keys).hasSize(1);
         return keys.iterator().next();
     }
 
     private Set<String> keys(String pattern) {
-        var keys = redisTemplate.keys(pattern);
+        var deadline = System.currentTimeMillis() + 3000;
+        Set<String> keys = null;
+        while (System.currentTimeMillis() < deadline) {
+            keys = redisTemplate.keys(pattern);
+            if (keys != null && !keys.isEmpty()) {
+                return keys;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         return keys == null ? Set.of() : keys;
     }
 }

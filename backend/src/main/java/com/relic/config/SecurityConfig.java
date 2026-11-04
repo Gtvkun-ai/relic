@@ -47,10 +47,13 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn", "/api/v1/payments/vnpay/return").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
                                 "/api/v1/auth/google").permitAll()
-                        // Catalog read-model vẫn public.
+                        // Catalog read-model, Drops, Certificates vẫn public.
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/products", "/api/v1/products/**",
-                                "/api/v1/collections", "/api/v1/collections/**", "/api/v1/inventory/**"
+                                "/api/v1/collections", "/api/v1/collections/**",
+                                "/api/v1/drops", "/api/v1/drops/**",
+                                "/api/v1/certificates", "/api/v1/certificates/**",
+                                "/api/v1/inventory/**"
                         ).permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2

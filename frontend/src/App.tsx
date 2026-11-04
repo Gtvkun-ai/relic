@@ -28,6 +28,7 @@ type Stock = { productId: string; onHand: number; reserved: number; available: n
 type AdminProduct = { id: string; slug: string; name: string; status: string; editionSize: number }
 type UserPage = { items: AccountView[]; totalItems: number }
 type DetailedOrder = OrderView & { items: { productId: string; name: string; quantity: number; lineTotal: number }[]; createdAt: string }
+type Drop = { id: string; slug: string; name: string; description: string; productId: string; editionSize: number; perAccountLimit: number; opensAt: string; closesAt: string; status: string }
 
 async function publicJson<T>(path: string): Promise<T> {
   const response = await fetch(`${base}/api/v1/${path}`)
@@ -40,6 +41,7 @@ function App() {
   const [auth, setAuth] = useState<AuthResult | null>(readSession)
   const [products, setProducts] = useState<CatalogProduct[]>([])
   const [collections, setCollections] = useState<CatalogCollection[]>([])
+  const [drops, setDrops] = useState<Drop[]>([])
   const [stocks, setStocks] = useState<Record<string, Stock>>({})
   const [cart, setCart] = useState<CartView | null>(null)
   const [orders, setOrders] = useState<DetailedOrder[]>([])
@@ -82,6 +84,8 @@ function App() {
     const data = await fetchCatalog(base)
     setProducts(data.items)
     const list = await publicJson<CatalogCollection[]>('collections')
+    const dropList = await publicJson<Drop[]>('drops').catch(() => [])
+    setDrops(dropList)
     setCollections(list)
     const stockValues = await Promise.all(data.items.map(async p => {
       try { return [p.id, await publicJson<Stock>(`inventory/${p.id}`)] as const }
@@ -114,6 +118,22 @@ function App() {
     }
     if (orderId) void protectedApi<PaymentStatus>(base, `payments/orders/${orderId}`, auth).then(setPayment).catch(() => {})
   }, [auth, reloadPrivate, orderId])
+
+  useEffect(() => {
+    if (page !== 'payment' || !orderId || !auth) return
+    if (payment?.status === 'SUCCEEDED' || payment?.status === 'FAILED') return
+    const timer = setInterval(() => {
+      void protectedApi<PaymentStatus>(base, `payments/orders/${orderId}`, auth)
+        .then(res => {
+          setPayment(res)
+          if (res.status === 'SUCCEEDED' || res.status === 'FAILED') {
+            void reloadPrivate(auth)
+          }
+        })
+        .catch(() => {})
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [page, orderId, auth, payment?.status, reloadPrivate])
 
   const run = async (action: () => Promise<void>) => {
     setError(''); setMessage(''); setBusy(true)
@@ -157,10 +177,30 @@ function App() {
     const path = `cart/items/${productId}`
     setCart(await protectedApi<CartView>(base, path, current, quantity <= 0 ? 'DELETE' : 'PUT', quantity <= 0 ? undefined : { quantity }))
   })
+  const clearCart = () => void withAuth(async current => {
+    setCart(await protectedApi<CartView>(base, 'cart', current, 'DELETE'))
+    setMessage('Đã xóa toàn bộ giỏ hàng.')
+  })
   const checkout = () => void withAuth(async current => {
-    const order = await protectedApi<OrderView>(base, 'orders/checkout', current, 'POST')
-    setOrderId(order.orderId); sessionStorage.setItem('relic-order', order.orderId)
-    await reloadPrivate(current); navigate('checkout')
+    try {
+      const order = await protectedApi<OrderView>(base, 'orders/checkout', current, 'POST')
+      setOrderId(order.orderId); sessionStorage.setItem('relic-order', order.orderId)
+      await reloadPrivate(current); navigate('checkout')
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (msg.includes('ORDER_PRICE_CHANGED')) {
+        setError('Giá sản phẩm trong giỏ đã thay đổi. Hệ thống đã cập nhật snapshot giá mới nhất, vui lòng kiểm tra lại trước khi đặt hàng.')
+        await reloadPrivate(current)
+        return
+      }
+      if (msg.includes('ORDER_INSUFFICIENT_STOCK') || msg.includes('ORDER_STOCK_UNAVAILABLE')) {
+        setError('Sản phẩm trong giỏ đã hết hàng hoặc không đủ tồn kho khả dụng. Vui lòng giảm số lượng.')
+        await reloadCatalog()
+        await reloadPrivate(current)
+        return
+      }
+      throw e
+    }
   })
   const beginPayment = (targetOrderId = orderId) => void withAuth(async current => {
     if (!targetOrderId) throw new Error('Chưa có đơn hàng để thanh toán')
@@ -276,9 +316,9 @@ function App() {
       {page === 'catalog' && <section className="section">{heading('THE EDITION SHOP', 'Khám phá vật phẩm.', 'Các bản phát hành giới hạn của RELIC.')}<div className="catalog-toolbar"><input aria-label="Tìm sản phẩm" placeholder="Tìm tên, câu chuyện sản phẩm..." value={search} onChange={e => setSearch(e.target.value)}/><span>{visible.length} VẬT PHẨM</span></div><div className="product-grid">{visible.map(card)}</div>{!visible.length && empty('Không tìm thấy vật phẩm phù hợp.')}</section>}
       {page === 'collections' && <section className="section">{heading('THE RELIC ARCHIVES', 'Những bộ sưu tập.', 'Mỗi chủ đề là một kho lưu trữ ký ức.')}{collections.map((c, i) => <a className={`collection-banner collection-${i % 3}`} href={`#/collection/${c.slug}`} key={c.slug}><span>COLLECTION / 0{i + 1}</span><h2>{c.name}</h2><p>{c.description}</p><strong>KHÁM PHÁ ↗</strong></a>)}</section>}
       {page.startsWith('collection/') && <section className="section">{heading('CURATED COLLECTION', collections.find(c => c.slug === page.slice(11))?.name || 'Bộ sưu tập')}<div className="product-grid">{products.filter(p => p.collection?.slug === page.slice(11)).map(card)}</div></section>}
-      {page === 'drops' && <section className="section">{heading('LIMITED / NUMBERED', 'Số lượng là hữu hạn.', 'Thông tin minh bạch về quy mô phát hành và số hàng còn lại. Lịch mở bán theo đợt sẽ được bổ sung ở giai đoạn tiếp theo.')}<div className="drop-grid">{products.filter(p => p.limitedEdition).map((p, i) => <div className="drop-row" key={p.id}><span className="drop-num">0{i + 1}</span><div><h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3><span>EDITION OF {p.editionSize}</span></div><strong>{stocks[p.id] ? `${stocks[p.id].available} BẢN CÒN` : 'CHƯA CÓ HÀNG'}</strong><a href={`#/product/${p.slug}`}>↗</a></div>)}</div></section>}
+      {page === 'drops' && <section className="section">{heading('LIMITED / NUMBERED', 'Số lượng là hữu hạn.', 'Thông tin minh bạch về quy mô phát hành, đợt mở bán (Drop) và số hàng còn lại.')}<div className="drop-grid">{drops.length > 0 ? drops.map((d, i) => <div className="drop-row" key={d.id}><span className="drop-num">0{i + 1}</span><div><h3>{d.name}</h3><span>EDITION OF {d.editionSize} • GIỚI HẠN {d.perAccountLimit} BẢN/TÀI KHOẢN</span><p style={{ margin: '0.25rem 0', fontSize: '0.85rem', color: '#888' }}>{d.description}</p><small style={{ color: d.status === 'LIVE' ? '#4caf50' : '#ff9800', fontWeight: 'bold' }}>{d.status === 'LIVE' ? '🟢 ĐANG MỞ BÁN' : d.status === 'SCHEDULED' ? `⏳ MỞ BÁN LÚC: ${new Date(d.opensAt).toLocaleString('vi-VN')}` : 'ĐÃ KẾT THÚC'}</small></div><strong style={{ alignSelf: 'center', padding: '0.25rem 0.5rem', background: 'rgba(255,255,255,0.05)', borderRadius: '4px' }}>{d.status}</strong></div>) : products.filter(p => p.limitedEdition).map((p, i) => <div className="drop-row" key={p.id}><span className="drop-num">0{i + 1}</span><div><h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3><span>EDITION OF {p.editionSize}</span></div><strong>{stocks[p.id] ? `${stocks[p.id].available} BẢN CÒN` : 'CHƯA CÓ HÀNG'}</strong><a href={`#/product/${p.slug}`}>↗</a></div>)}</div></section>}
       {activeProduct && <section className="section">{heading('ARCHIVE / PRODUCT DETAIL', activeProduct.name)}<div className="detail-layout"><div className="detail-art"><span>◈</span><small>RELIC / LIMITED ARTIFACT</small></div><div className="detail-copy"><p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} — LIMITED EDITION</p><h2>{activeProduct.name}</h2><p>{activeProduct.description}</p><div className="detail-stats"><div><span>TỔNG PHÁT HÀNH</span><b>{activeProduct.editionSize ?? '—'} bản</b></div><div><span>KHẢ DỤNG</span><b>{stocks[activeProduct.id]?.available ?? 'Chưa mở'} bản</b></div></div><div className="detail-price"><strong>{money(activeProduct.price, activeProduct.currency)}</strong><button className="primary-btn" disabled={!stocks[activeProduct.id]?.available || busy} onClick={() => addToCart(activeProduct)}>THÊM VÀO GIỎ ↗</button></div><p className="subnote">Đặt hàng sẽ giữ tồn kho tối đa 15 phút nếu bạn chưa bắt đầu thanh toán. Giao dịch VNPay đang chờ được xử lý theo kết quả xác minh IPN.</p></div></div></section>}
-      {page === 'cart' && <section className="section narrow">{heading('YOUR SELECTION', 'Giỏ hàng.', 'Kiểm tra vật phẩm trước khi đặt mua.')}{!auth ? empty('Đăng nhập để xem giỏ hàng.') : !cart?.items.length ? empty('Giỏ hàng của bạn hiện đang trống.') : <div className="panel">{cart.items.map(item => <div className="line-item" key={item.productId}><div><h3>{item.name}</h3><small>{money(item.lineTotal, item.currency)}</small></div><div className="quantity"><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity - 1)}>−</button><span>{item.quantity}</span><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity + 1)}>+</button></div><button className="text-btn" onClick={() => changeQuantity(item.productId, 0)}>XÓA</button></div>)}<div className="cart-total"><span>TẠM TÍNH</span><strong>{priceTotal ? money(priceTotal.amount, priceTotal.currency) : '—'}</strong></div><button className="primary-btn full" disabled={busy} onClick={checkout}>TIẾP TỤC ĐẶT HÀNG →</button></div>}</section>}
+      {page === 'cart' && <section className="section narrow">{heading('YOUR SELECTION', 'Giỏ hàng.', 'Kiểm tra vật phẩm trước khi đặt mua.')}{!auth ? empty('Đăng nhập để xem giỏ hàng.') : !cart?.items.length ? empty('Giỏ hàng của bạn hiện đang trống.') : <div className="panel">{cart.items.map(item => <div className="line-item" key={item.productId}><div><h3>{item.name}</h3><small>{money(item.lineTotal, item.currency)}</small></div><div className="quantity"><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity - 1)}>−</button><span>{item.quantity}</span><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity + 1)}>+</button></div><button className="text-btn" onClick={() => changeQuantity(item.productId, 0)}>XÓA</button></div>)}<div className="cart-total"><span>TẠM TÍNH</span><strong>{priceTotal ? money(priceTotal.amount, priceTotal.currency) : '—'}</strong></div><div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}><button className="secondary-btn" disabled={busy} onClick={clearCart}>LÀM TRỐNG GIỎ</button><button className="primary-btn full" disabled={busy} onClick={checkout}>TIẾP TỤC ĐẶT HÀNG →</button></div></div>}</section>}
       {page === 'checkout' && <section className="section narrow checkout-page">
         {heading('03 / PAYMENT', 'Hoàn tất thanh toán.', 'Đơn hàng đã được tạo và đang giữ chỗ trong 15 phút. Kiểm tra thông tin trước khi chuyển sang VNPay.')}
         {!orderId ? empty('Chưa có đơn hàng cần thanh toán.') : <>
