@@ -55,6 +55,13 @@ class CatalogProductsAdapter implements CatalogProducts {
     }
 
     @Override
+    public java.util.List<RankedProduct> findActiveSummaries(java.util.Collection<UUID> ids) {
+        return productRepository.findAllById(ids).stream()
+                .filter(product -> product.getStatus() == ProductStatus.ACTIVE)
+                .map(product -> new RankedProduct(product.getId(), product.getSlug(), product.getName())).toList();
+    }
+
+    @Override
     public Optional<ProductReference> findActiveProduct(UUID productId) {
         return productRepository.findByIdAndStatus(productId, ProductStatus.ACTIVE)
                 .map(product -> new ProductReference(

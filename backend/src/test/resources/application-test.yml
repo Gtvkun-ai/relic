@@ -12,3 +12,8 @@ spring:
         # sẽ cố connect broker và biến một test PostgreSQL thành test distributed không cần thiết.
         # RabbitExternalizationIntegrationTest bật lại property này và cung cấp RabbitMQ Testcontainer riêng.
         enabled: false
+
+# Test cũ không cần Kafka; test V15 bật riêng bằng @SpringBootTest properties.
+relic:
+  analytics:
+    enabled: false

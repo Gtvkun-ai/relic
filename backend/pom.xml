@@ -37,6 +37,16 @@
 	</dependencyManagement>
 
 	<dependencies>
+		<!-- V15: Kafka xử lý luồng sự kiện phân tích, không thay RabbitMQ Notice. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-kafka</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-kafka</artifactId>
+			<scope>test</scope>
+		</dependency>
 		<!-- V14: GraphQL đọc dữ liệu quản trị; REST vẫn xử lý giao dịch. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

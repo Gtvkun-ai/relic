@@ -313,6 +313,10 @@ public class OrderingService implements OrderPayments {
             inventory.commit(item.getProductId(), item.getQuantity());
             limitedEditions.issue(item.getProductId(), order.getId(), order.getOwnerId(), item.getQuantity());
         });
+        // V15: cùng đường confirm cho Merchant và VNPay IPN. Listener chỉ ghi outbox trong DB,
+        // không gọi Kafka; nếu giao dịch rollback thì sự kiện thống kê cũng không tồn tại.
+        items.forEach(item -> domainEvents.publishEvent(new com.relic.ordering.events.ConfirmedProductUnits(
+                order.getId(), item.getProductId(), item.getQuantity(), order.getConfirmedAt())));
     }
 
     private OrderLineSnapshot revalidate(CartOperations.Item item) {

@@ -14,6 +14,11 @@ public interface CatalogProducts {
 
     java.util.List<ProductReference> listActiveEditions();
 
+    /** V15: batch lookup metadata cho Analytics; chỉ trả sản phẩm ACTIVE. */
+    java.util.List<RankedProduct> findActiveSummaries(java.util.Collection<UUID> ids);
+
+    record RankedProduct(UUID id, String slug, String name) {}
+
     /** Contract tối thiểu cho Inventory: chỉ cần edition metadata. */
     Optional<ProductReference> findActiveProduct(UUID productId);
 

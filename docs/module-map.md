@@ -215,3 +215,15 @@ Cart / Ordering ──▶ CatalogProducts ──▶ PostgreSQL
 - Ordering chỉ đọc `orders`, `order_items`; metadata Drop/certificate qua `catalog.DropReportCatalog`, không import repository nội bộ Catalog.
 - Certificate PDF chỉ tải bởi CUSTOMER đúng chủ sở hữu, báo cáo toàn hệ thống chỉ ADMIN. REST và broker V12 không đổi.
 - Mẫu JRXML trong `backend/src/main/resources/reports/`. Xem `RELIC_V13_HUONG_DAN.md` để demo và kiểm thử.
+
+## V14 — GraphQL quản trị
+
+GraphQL nằm trong Catalog, chỉ đọc. REST vẫn xử lý checkout, VNPay và thao tác ghi. Xem `RELIC_V14_HUONG_DAN.md`.
+
+## V15 — Kafka Analytics
+
+- Module `analytics` chỉ phụ thuộc `catalog` (batch metadata ACTIVE), `identity` (actor) và `ordering::events` (`ConfirmedProductUnits`).
+- Ordering phát event trong transaction xác nhận; `ConfirmedUnitsListener` ghi `analytics_outbox` ngay trong transaction, không gọi Kafka.
+- Publisher gửi topic `relic.analytics.v1`, key productId. Consumer group `relic-analytics-v1` ghi `analytics_events` trước khi commit offset. Primary key chống đếm trùng.
+- Dashboard đọc event log thuộc Analytics, không truy vấn bảng Orders hay Catalog trực tiếp. RabbitMQ vẫn xử lý Notice/Email riêng biệt.
+- Xem `RELIC_V15_HUONG_DAN.md` cho giới hạn hiện tại và kiểm thử.
