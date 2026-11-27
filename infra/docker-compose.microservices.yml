@@ -10,6 +10,10 @@ services:
       RELIC_RABBIT_EXTERNALIZATION_ENABLED: "true"
       # Core không gửi email trực tiếp ở profile microservices.
       RELIC_MAIL_ENABLED: "false"
+      # V17: AI tùy chọn; không thêm dependency khởi động cho Core.
+      RELIC_AI_ENABLED: ${RELIC_AI_ENABLED:-false}
+      RELIC_AI_URL: http://ai-service:8083
+      RELIC_AI_TOKEN: ${RELIC_AI_TOKEN:-}
   notification-db:
     image: postgres:17-alpine
     profiles: [distributed]
@@ -100,6 +104,22 @@ services:
       RELIC_CONSUMERS_ENABLED: ${RELIC_CONSUMERS_ENABLED:-true}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+  ai-service:
+    build: ../services/ai
+    image: relic-ai:local
+    profiles: [ai]
+    restart: unless-stopped
+    environment:
+      PORT: 8083
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      RELIC_AI_MODEL: ${RELIC_AI_MODEL:-gpt-4o-mini}
+      RELIC_AI_TOKEN: ${RELIC_AI_TOKEN:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8083/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12

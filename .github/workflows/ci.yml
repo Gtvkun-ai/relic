@@ -86,3 +86,15 @@ jobs:
         if: always()
         working-directory: infra
         run: docker compose -f docker-compose.yml -f docker-compose.microservices.yml --profile app --profile mail --profile distributed down -v
+
+  ai:
+    name: V17 AI contracts & package (no provider key)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+      - run: mvn -B -f services/ai/pom.xml verify

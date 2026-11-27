@@ -133,3 +133,6 @@ npm run build
 ## V16 — Microservices
 
 Đọc `RELIC_V16_HUONG_DAN.md` trước khi chuyển DB sang mode microservices. Sau cutover phải dùng cả `docker-compose.yml` và `docker-compose.microservices.yml`; không khởi động consumer monolith trên DB đã cutover.
+
+## V17 — Collector Assistant (tùy chọn)
+Xem `RELIC_V17_HUONG_DAN.md`. Sau V16 cutover luôn dùng cả hai Compose file; thêm profile `ai` khi đã có OpenAI API key và service token riêng. Mặc định AI tắt, chức năng lọc Catalog vẫn hoạt động. Không reset database.

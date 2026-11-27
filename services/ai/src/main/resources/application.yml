@@ -1,0 +1,21 @@
+server:
+  port: ${PORT:8083}
+  error:
+    include-message: never
+spring:
+  application:
+    name: relic-ai
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY}
+      timeout: 8s
+      max-retries: 0
+      chat:
+        model: ${RELIC_AI_MODEL:gpt-4o-mini}
+        max-tokens: 180
+        temperature: 0.1
+    retry:
+      max-attempts: 1
+relic:
+  ai:
+    token: ${RELIC_AI_TOKEN}

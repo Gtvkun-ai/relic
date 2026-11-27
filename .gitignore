@@ -1,5 +1,6 @@
 # Java / Maven
 backend/target/
+services/*/target/
 backend/.mvn/timing.properties
 *.zip
 

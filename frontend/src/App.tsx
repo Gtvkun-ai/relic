@@ -6,6 +6,7 @@ import { NoticeLink, NoticePanel, CertificatePanel, AdminDropPanel } from './Lim
 import { AdminCatalogGraphqlPanel } from './AdminCatalogGraphqlPanel'
 import { AdminReportsPanel } from './AdminReportsPanel'
 import { AdminAnalyticsPanel, TrendingPanel, useProductView } from './AnalyticsPanels'
+import { CollectorAssistantPanel } from './CollectorAssistantPanel'
 import { clearSession, postAuth, readSession, saveSession, type AccountView, type AuthResult } from './auth'
 import hero from './assets/hero.png'
 import './App.css'
@@ -332,6 +333,7 @@ function App() {
         <div className="ticker"><span>✦ SỐ LƯỢNG MINH BẠCH</span><span>✦ PHIÊN BẢN CÓ HẠN</span><span>✦ THANH TOÁN AN TOÀN</span><span>✦ VẬT PHẨM ĐÁNG LƯU GIỮ</span></div>
         <section className="section"><div className="section-title"><div><p className="eyebrow">01 / SELECTED OBJECTS</p><h2>Đáng để lưu giữ.</h2></div><a href="#/catalog">XEM TẤT CẢ →</a></div><div className="product-grid">{products.slice(0, 4).map(card)}</div></section>
         <TrendingPanel/>
+        <CollectorAssistantPanel key={auth?.account.id ?? 'guest'} auth={auth}/>
         <section className="editorial"><span className="oversized-mark">✳</span><div><p className="eyebrow">THE RELIC PHILOSOPHY</p><h2>Một bộ sưu tập.<br/>Một số lượng hữu hạn.<br/><em>Một câu chuyện.</em></h2><p>RELIC hướng đến trải nghiệm sở hữu có giá trị lâu dài thay vì mua sắm đại trà. Chúng tôi công khai số lượng phát hành và số hàng còn có thể đặt mua.</p><a href="#/drops">TÌM HIỂU LIMITED EDITIONS ↗</a></div></section>
       </>}
       {page === 'catalog' && <section className="section">{heading('THE EDITION SHOP', 'Khám phá vật phẩm.', 'Các bản phát hành giới hạn của RELIC.')}<div className="catalog-toolbar"><input aria-label="Tìm sản phẩm" placeholder="Tìm tên, câu chuyện sản phẩm..." value={search} onChange={e => setSearch(e.target.value)}/><span>{visible.length} VẬT PHẨM</span></div><div className="product-grid">{visible.map(card)}</div>{!visible.length && empty('Không tìm thấy vật phẩm phù hợp.')}</section>}

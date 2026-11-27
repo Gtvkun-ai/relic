@@ -157,6 +157,10 @@ server:
 
 # RELIC-specific configuration nằm ngoài namespace spring.* để ownership rõ ràng.
 relic:
+  ai:
+    enabled: ${RELIC_AI_ENABLED:false}
+    url: ${RELIC_AI_URL:http://ai-service:8083}
+    token: ${RELIC_AI_TOKEN:}
   analytics:
     enabled: ${RELIC_ANALYTICS_ENABLED:true}
     publish-delay-ms: ${RELIC_ANALYTICS_PUBLISH_INTERVAL_MS:500}

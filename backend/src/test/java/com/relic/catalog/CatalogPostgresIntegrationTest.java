@@ -38,6 +38,9 @@ class CatalogPostgresIntegrationTest {
     private CatalogQueryService catalogQueryService;
 
     @Autowired
+    private com.relic.catalog.application.CollectorAssistant assistant;
+
+    @Autowired
     private CatalogProducts catalogProducts;
 
     @Autowired
@@ -168,5 +171,21 @@ class CatalogPostgresIntegrationTest {
         assertThat(reference.orElseThrow().id()).isEqualTo(product.getId());
         assertThat(reference.orElseThrow().limitedEdition()).isTrue();
         assertThat(reference.orElseThrow().editionSize()).isEqualTo(12);
+    }
+
+    @Test
+    void v17FallbackUsesOnlyActiveLimitedVndProductsWithinBudget() {
+        var collection = collectionRepository.save(ProductCollection.active("ai-demo", "AI Demo", "Test"));
+        var archived = Product.active("archived-ai", "Archived", "Test", new BigDecimal("100"), "VND", collection, true, 10);
+        archived.archive();
+        productRepository.saveAllAndFlush(List.of(archived,
+                Product.active("eligible-ai", "Eligible", "Test", new BigDecimal("900000"), "VND", collection, true, 20),
+                Product.active("expensive-ai", "Expensive", "Test", new BigDecimal("2000000"), "VND", collection, true, 10),
+                Product.active("regular-ai", "Regular", "Test", new BigDecimal("100000"), "VND", collection, false, null),
+                Product.active("usd-ai", "USD", "Test", new BigDecimal("100"), "USD", collection, true, 10)));
+        var result = assistant.recommend(new com.relic.catalog.application.CollectorAssistant.Request("Mặt trăng", new BigDecimal("1000000"), true));
+        assertThat(result.mode()).isEqualTo("FILTER");
+        assertThat(result.products()).extracting(com.relic.catalog.application.CollectorAssistant.Candidate::slug).containsExactly("eligible-ai");
+        assertThat(assistant.recommend(new com.relic.catalog.application.CollectorAssistant.Request("Mặt trăng", BigDecimal.ONE, true)).mode()).isEqualTo("NO_MATCH");
     }
 }
