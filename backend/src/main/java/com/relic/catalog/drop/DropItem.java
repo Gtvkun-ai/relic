@@ -69,8 +69,10 @@ public class DropItem {
 
     public static DropItem create(String slug, String name, String description, UUID productId,
                                   int editionSize, int perAccountLimit, Instant opensAt, Instant closesAt) {
+        if (editionSize < 1 || perAccountLimit < 1 || perAccountLimit > editionSize || !opensAt.isBefore(closesAt))
+            throw new IllegalArgumentException("Giới hạn mua hoặc thời gian mở bán không hợp lệ");
         var now = Instant.now();
-        String initialStatus = now.isBefore(opensAt) ? "SCHEDULED" : (now.isAfter(closesAt) ? "ENDED" : "LIVE");
+        String initialStatus = now.isBefore(opensAt) ? "SCHEDULED" : (!now.isBefore(closesAt) ? "ENDED" : "LIVE");
         return new DropItem(UUID.randomUUID(), slug, name, description, productId, editionSize,
                 perAccountLimit, opensAt, closesAt, initialStatus, now, now);
     }
@@ -84,12 +86,13 @@ public class DropItem {
     public int getPerAccountLimit() { return perAccountLimit; }
     public Instant getOpensAt() { return opensAt; }
     public Instant getClosesAt() { return closesAt; }
+    public boolean isCheckoutEnabled() { return "LIVE".equals(status) || "SCHEDULED".equals(status); }
     public String getStatus() {
         var now = Instant.now();
         if ("SCHEDULED".equals(status) && !now.isBefore(opensAt)) {
-            return now.isAfter(closesAt) ? "ENDED" : "LIVE";
+            return !now.isBefore(closesAt) ? "ENDED" : "LIVE";
         }
-        if ("LIVE".equals(status) && now.isAfter(closesAt)) {
+        if ("LIVE".equals(status) && !now.isBefore(closesAt)) {
             return "ENDED";
         }
         return status;

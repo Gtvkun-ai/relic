@@ -1,6 +1,8 @@
 package com.relic.notification.application;
 
 import com.relic.notification.infrastructure.NotificationIntentStore;
+import com.relic.notification.infrastructure.NotificationOutbox;
+import org.springframework.beans.factory.annotation.Value;
 import com.relic.ordering.events.OrderCancelled;
 import com.relic.ordering.events.OrderConfirmed;
 import com.relic.ordering.events.OrderPlaced;
@@ -35,13 +37,27 @@ public class OrderNotificationListener {
 
     private final NotificationIntentStore intents;
 
-    public OrderNotificationListener(NotificationIntentStore intents) {
+    private final NotificationOutbox outbox;
+    private final boolean brokerEnabled;
+
+    public OrderNotificationListener(NotificationIntentStore intents, NotificationOutbox outbox,
+            @Value("${spring.modulith.events.externalization.enabled:true}") boolean brokerEnabled) {
         this.intents = intents;
+        this.outbox = outbox;
+        this.brokerEnabled = brokerEnabled;
+    }
+
+    private void deliver(java.util.UUID eventId, java.util.UUID orderId, java.util.UUID ownerId,
+            NotificationIntentType type, java.time.Instant occurredAt) {
+        // V12: Listener sau commit ghi idempotent vào outbox (đã được ghi cùng transaction gốc), phục hồi publication cũ.
+        // Profile test/local không broker vẫn ghi intent trực tiếp để giữ tương thích V6.
+        if (brokerEnabled) outbox.enqueue(new NoticeEvent(eventId, orderId, ownerId, type, occurredAt));
+        else intents.record(eventId, orderId, ownerId, type, occurredAt);
     }
 
     @ApplicationModuleListener(id = "notification.order-placed.v1")
     public void on(OrderPlaced event) {
-        intents.record(
+        deliver(
                 event.eventId(),
                 event.orderId(),
                 event.ownerId(),
@@ -52,7 +68,7 @@ public class OrderNotificationListener {
 
     @ApplicationModuleListener(id = "notification.order-confirmed.v1")
     public void on(OrderConfirmed event) {
-        intents.record(
+        deliver(
                 event.eventId(),
                 event.orderId(),
                 event.ownerId(),
@@ -63,7 +79,7 @@ public class OrderNotificationListener {
 
     @ApplicationModuleListener(id = "notification.order-cancelled.v1")
     public void on(OrderCancelled event) {
-        intents.record(
+        deliver(
                 event.eventId(),
                 event.orderId(),
                 event.ownerId(),

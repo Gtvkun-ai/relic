@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * V5 integration test chạy xuyên HTTP -> JWT/RBAC -> Cart/Catalog/Inventory public contract -> Ordering -> PostgreSQL.
  */
-@SpringBootTest
+@SpringBootTest(properties = {"relic.payment.vnpay.tmn-code=TEST0001", "relic.payment.vnpay.hash-secret=test-v12-only-secret"})
 @AutoConfigureMockMvc
 @Import(PostgresTestcontainersConfiguration.class)
 @ActiveProfiles("test")
@@ -47,6 +47,7 @@ class OrderingPostgresIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
+        jdbc.update("delete from vnpay_payments");
         jdbc.update("delete from order_items");
         jdbc.update("delete from orders");
         jdbc.update("delete from cart_items");
@@ -220,6 +221,114 @@ class OrderingPostgresIntegrationTest {
             throw new AssertionError("orderId missing from checkout response");
         }
         return UUID.fromString(matcher.group(1));
+    }
+
+    // V12: test nghiệp vụ xuyên HTTP + PostgreSQL thật, không mock kho/ordering.
+    private UUID limitedDrop(int cap, int limit, Instant opens, Instant closes) {
+        var product = insertProduct("drop-" + UUID.randomUUID(), "V12 limited", new BigDecimal("100.00"), "VND", "ACTIVE");
+        jdbc.update("update products set limited_edition=true, edition_size=? where id=?", cap, product);
+        initializeInventory(product, cap);
+        jdbc.update("""
+                insert into drops(id,slug,name,product_id,edition_size,per_account_limit,opens_at,closes_at,status,created_at,updated_at)
+                values (?,?,?,?,?,?,?,?,?,now(),now())
+                """, UUID.randomUUID(), "drop-"+UUID.randomUUID(), "V12 drop", product, cap, limit,
+                Timestamp.from(opens), Timestamp.from(closes), "SCHEDULED");
+        return product;
+    }
+
+    @Test
+    void v12RejectsScheduledAndEndedDrops() throws Exception {
+        var now = Instant.now();
+        var upcoming = limitedDrop(5, 2, now.plusSeconds(3600), now.plusSeconds(7200));
+        var ended = limitedDrop(5, 2, now.minusSeconds(7200), now.minusSeconds(3600));
+        var a = register("early@example.com", "password-123");
+        var b = register("late@example.com", "password-123");
+        addToCart(a, upcoming, 1); addToCart(b, ended, 1);
+        for (var token : java.util.List.of(a,b)) {
+            mockMvc.perform(post("/api/v1/orders/checkout").header("Authorization", "Bearer " + token))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ORDER_DROP_CLOSED"));
+        }
+        assertThat(jdbc.queryForObject("select count(*) from orders", Integer.class)).isZero();
+    }
+
+    @Test
+    void v12AccountQuotaIncludesPendingAndCancellationReleasesIt() throws Exception {
+        var now = Instant.now();
+        var product = limitedDrop(5, 1, now.minusSeconds(60), now.plusSeconds(3600));
+        var buyer = register("quota@example.com", "password-123");
+        addToCart(buyer, product, 1);
+        var first = checkoutAndGetId(buyer);
+        addToCart(buyer, product, 1);
+        mockMvc.perform(post("/api/v1/orders/checkout").header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ORDER_DROP_ACCOUNT_LIMIT"));
+        mockMvc.perform(post("/api/v1/orders/{id}/cancel",first).header("Authorization","Bearer " + buyer)).andExpect(status().isOk());
+        checkoutAndGetId(buyer);
+    }
+
+    @Test
+    void v12TwoBuyersCannotReserveLastEdition() throws Exception {
+        var now = Instant.now();
+        var product = limitedDrop(1, 1, now.minusSeconds(60), now.plusSeconds(3600));
+        var a = register("race-a@example.com", "password-123");
+        var b = register("race-b@example.com", "password-123");
+        addToCart(a, product, 1); addToCart(b, product, 1);
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.function.Function<String, java.util.concurrent.Callable<Integer>> checkout = token -> () -> {
+                gate.await();
+                return mockMvc.perform(post("/api/v1/orders/checkout").header("Authorization", "Bearer " + token))
+                        .andReturn().getResponse().getStatus();
+            };
+            var first = pool.submit(checkout.apply(a)); var second = pool.submit(checkout.apply(b));
+            gate.countDown();
+            assertThat(java.util.List.of(first.get(30, java.util.concurrent.TimeUnit.SECONDS), second.get(30, java.util.concurrent.TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201,409);
+            assertThat(jdbc.queryForObject("select reserved from inventory_items where product_id=?", Integer.class, product)).isEqualTo(1);
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test
+    void v12SignedIpnIssuesOneCertificatePerUnitAndCannotDuplicate() throws Exception {
+        var now = Instant.now();
+        var product = limitedDrop(5, 2, now.minusSeconds(60), now.plusSeconds(3600));
+        var buyer = register("serial@example.com", "password-123");
+        var stranger = register("other@example.com", "password-123");
+        addToCart(buyer, product, 2);
+        var order = checkoutAndGetId(buyer);
+        mockMvc.perform(post("/api/v1/payments/vnpay/orders/{id}", order).header("Authorization", "Bearer " + buyer)).andExpect(status().isOk());
+        var ref = jdbc.queryForObject("select txn_ref from vnpay_payments where order_id=?", String.class, order);
+        var params = new java.util.HashMap<>(java.util.Map.of("vnp_TmnCode","TEST0001","vnp_TxnRef",ref,
+                "vnp_Amount","20000","vnp_ResponseCode","00","vnp_TransactionStatus","00","vnp_TransactionNo","123456"));
+        params.put("vnp_SecureHash",new com.relic.payment.application.VnpaySigner().sign(params,"test-v12-only-secret"));
+        var request = get("/api/v1/payments/vnpay/ipn"); params.forEach(request::param);
+        mockMvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.RspCode").value("00"));
+        var repeated = get("/api/v1/payments/vnpay/ipn"); params.forEach(repeated::param);
+        mockMvc.perform(repeated).andExpect(status().isOk()).andExpect(jsonPath("$.RspCode").value("02"));
+        assertThat(jdbc.queryForList("select serial_number from certificates where order_id=? order by serial_number",String.class,order))
+                .containsExactly("001/5","002/5");
+        mockMvc.perform(get("/api/v1/me/certificates").header("Authorization","Bearer " + buyer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mockMvc.perform(get("/api/v1/me/certificates").header("Authorization","Bearer " + stranger))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void v12NoticeReadRequiresOwnership() throws Exception {
+        var owner = register("notice-owner@example.com", "password-123");
+        var stranger = register("notice-stranger@example.com", "password-123");
+        var userId = jdbc.queryForObject("select id from user_accounts where email=?", UUID.class, "notice-owner@example.com");
+        var id = UUID.randomUUID();
+        jdbc.update("""
+                insert into notification_intents(id,source_event_id,order_id,recipient_user_id,notification_type,status,occurred_at,created_at)
+                values (?,?,?,?, 'ORDER_PLACED','PENDING',now(),now())
+                """, id,UUID.randomUUID(),UUID.randomUUID(),userId);
+        mockMvc.perform(get("/api/v1/me/notices/unread").header("Authorization","Bearer " + owner)).andExpect(status().isOk()).andExpect(jsonPath("$.unread").value(1));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/v1/me/notices/{id}/read",id)
+                .header("Authorization","Bearer " + stranger)).andExpect(status().isNotFound());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/v1/me/notices/{id}/read",id)
+                .header("Authorization","Bearer " + owner)).andExpect(status().isOk()).andExpect(jsonPath("$.read").value(true));
+        mockMvc.perform(get("/api/v1/me/notices/unread").header("Authorization","Bearer " + owner)).andExpect(status().isOk()).andExpect(jsonPath("$.unread").value(0));
     }
 
     private void addToCart(String token, UUID productId, int quantity) throws Exception {

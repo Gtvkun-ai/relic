@@ -7,6 +7,7 @@ import com.relic.catalog.domain.Product;
 import com.relic.catalog.domain.ProductCollection;
 import com.relic.catalog.infrastructure.ProductCollectionRepository;
 import com.relic.catalog.infrastructure.ProductRepository;
+import com.relic.identity.IdentityContext;
 import com.relic.testsupport.PostgresTestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -46,6 +48,9 @@ class CatalogPostgresIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @MockitoBean
+    private IdentityContext identityContext;
 
     @BeforeEach
     void cleanCatalog() {

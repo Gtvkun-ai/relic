@@ -16,6 +16,22 @@
 
 Từ thư mục gốc dự án:
 
+### Cách A: Chạy toàn bộ ứng dụng bằng Docker (Infra + Backend + Frontend)
+
+```powershell
+cd infra
+cp .env.example .env
+docker compose --profile app --profile mail up -d --build
+```
+
+Sau khi container `healthy`:
+- Frontend UI: [http://localhost:5173](http://localhost:5173)
+- Backend API: [http://localhost:8080/api/v1/health](http://localhost:8080/api/v1/health)
+- RabbitMQ UI: [http://localhost:15672](http://localhost:15672)
+- Mailpit UI: [http://localhost:8025](http://localhost:8025)
+
+### Cách B: Chỉ chạy Hạ tầng Docker (Backend/Frontend chạy local để debug)
+
 ```powershell
 cd infra
 cp .env.example .env
@@ -47,7 +63,7 @@ $env:RELIC_BOOTSTRAP_ADMIN_PASSWORD="admin-secret-2026"
 ```
 
 Khi backend khởi động lần đầu:
-- Flyway tự động migrate toàn bộ schema từ V1 đến V11 (`drops`, `certificates`).
+- Flyway tự động migrate toàn bộ schema từ V1 đến V12 (`drops`, `certificates`, `notification_outbox`).
 - Seed sẵn 4 sản phẩm lưu niệm giới hạn và 2 đợt mở bán (Drop).
 - Khởi tạo tài khoản quản trị `admin@relic.local`.
 

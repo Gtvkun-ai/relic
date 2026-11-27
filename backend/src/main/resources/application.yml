@@ -62,6 +62,16 @@ spring:
     # Nó KHÔNG biến hệ thống thành exactly-once; consumer vẫn phải idempotent.
     publisher-confirm-type: correlated
     publisher-returns: true
+    connection-timeout: 3s
+    listener:
+      simple:
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-retries: 3
+          initial-interval: 500ms
+          multiplier: 2
+          max-interval: 2s
     template:
       mandatory: true
       retry:
@@ -101,9 +111,8 @@ spring:
         # Đổi lại throughput thấp hơn; hợp với RELIC hiện tại và giúp seminar giải thích ordering dễ hơn.
         serialize-externalization: true
 
-      # KHÔNG tự republish khi app vừa boot ở V6. Việc retry phải là quyết định có chủ đích,
-      # sau khi team đã có metric/alert và hiểu listener nào an toàn để chạy lại.
-      republish-outstanding-events-on-restart: false
+      # V12: khôi phục publication còn dang dở khi restart; outbox và consumer đều idempotent.
+      republish-outstanding-events-on-restart: ${RELIC_REPUBLISH_ON_RESTART:true}
 
       jdbc:
         schema-initialization:
@@ -115,6 +124,8 @@ server:
 
 # RELIC-specific configuration nằm ngoài namespace spring.* để ownership rõ ràng.
 relic:
+  cors:
+    allowed-origins: ${RELIC_CORS_ALLOWED_ORIGINS:http://localhost:5173}
   security:
     jwt:
       issuer: ${RELIC_JWT_ISSUER:relic-backend}

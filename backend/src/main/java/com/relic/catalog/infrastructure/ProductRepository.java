@@ -14,6 +14,11 @@ import java.util.UUID;
 
 public interface ProductRepository extends JpaRepository<Product, UUID> {
 
+    // Cùng một khóa cho tạo Drop, checkout và cấp serial; tránh check-then-act đồng thời.
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Product p where p.id = :id")
+    Optional<Product> findLockedById(@Param("id") UUID id);
+
     Optional<Product> findBySlugAndStatus(String slug, ProductStatus status);
 
     Optional<Product> findByIdAndStatus(UUID id, ProductStatus status);

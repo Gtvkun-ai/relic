@@ -88,7 +88,7 @@ public class NotificationEmailDispatch {
     }
     private String body(String kind, UUID orderId) {
         return switch (kind) {
-            case "ORDER_CONFIRMED" -> "Don hang " + orderId + " da duoc xac nhan. Cam on ban da ung ho RELIC.";
+            case "ORDER_CONFIRMED" -> "Don hang " + orderId + " đã được xác nhận. Nếu có vật phẩm giới hạn, hãy mở mục Chứng nhận trong tài khoản RELIC. Cảm ơn bạn đã ủng hộ RELIC.";
             case "ORDER_CANCELLED" -> "Don hang " + orderId + " da huy, so luong giu hang se duoc giai phong.";
             default -> "RELIC da tiep nhan don hang " + orderId + ". Don hang chua duoc thanh toan cho den khi he thong xac nhan.";
         };

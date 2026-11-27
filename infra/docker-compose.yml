@@ -83,8 +83,81 @@ services:
     container_name: relic-mailpit
     profiles: [mail]
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_WEB_PORT:-8025}:8025"
+
+  # Chạy toàn bộ backend & frontend trong Docker với:
+  #   docker compose --profile app --profile mail up -d --build
+  backend:
+    build:
+      context: ../backend
+    container_name: relic-backend
+    profiles: [app]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      RELIC_MAIL_ENABLED: ${RELIC_MAIL_ENABLED:-false}
+      RELIC_MAIL_FROM: ${RELIC_MAIL_FROM:-no-reply@relic.local}
+      RELIC_JWT_SECRET: ${RELIC_JWT_SECRET:-relic-dev-only-hs256-secret-change-this-before-deploy-2026}
+      RELIC_JWT_ISSUER: ${RELIC_JWT_ISSUER:-relic-backend}
+      RELIC_JWT_ACCESS_TOKEN_TTL: ${RELIC_JWT_ACCESS_TOKEN_TTL:-PT15M}
+      RELIC_BOOTSTRAP_ADMIN_EMAIL: ${RELIC_BOOTSTRAP_ADMIN_EMAIL:-}
+      RELIC_BOOTSTRAP_ADMIN_PASSWORD: ${RELIC_BOOTSTRAP_ADMIN_PASSWORD:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      VNPAY_PAY_URL: ${VNPAY_PAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:8080/api/v1/payments/vnpay/return}
+      RELIC_FRONTEND_URL: ${RELIC_FRONTEND_URL:-http://localhost:5173/}
+      RELIC_CORS_ALLOWED_ORIGINS: ${RELIC_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/v1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    container_name: relic-frontend
+    profiles: [app]
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
 
 volumes:
   relic-postgres-data:

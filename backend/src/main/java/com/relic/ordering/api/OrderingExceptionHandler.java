@@ -16,7 +16,7 @@ public class OrderingExceptionHandler {
         var status = switch (exception.getReason()) {
             case EMPTY_CART, MULTIPLE_CURRENCIES -> HttpStatus.BAD_REQUEST;
             case PRODUCT_UNAVAILABLE, ORDER_NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case PRICE_CHANGED, STOCK_UNAVAILABLE, INSUFFICIENT_STOCK,
+            case DROP_CLOSED, DROP_ACCOUNT_LIMIT, DROP_EDITION_LIMIT, PRICE_CHANGED, STOCK_UNAVAILABLE, INSUFFICIENT_STOCK,
                     INVALID_STATE, CONCURRENT_MODIFICATION -> HttpStatus.CONFLICT;
         };
         return ResponseEntity.status(status)

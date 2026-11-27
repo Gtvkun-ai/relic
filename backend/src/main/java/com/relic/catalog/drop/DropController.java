@@ -19,8 +19,11 @@ public class DropController {
 
     private final DropRepository drops;
 
-    public DropController(DropRepository drops) {
+    private final com.relic.catalog.infrastructure.ProductRepository products;
+
+    public DropController(DropRepository drops, com.relic.catalog.infrastructure.ProductRepository products) {
         this.drops = drops;
+        this.products = products;
     }
 
     public record DropView(UUID id, String slug, String name, String description,
@@ -34,8 +37,8 @@ public class DropController {
     }
 
     public record CreateDropRequest(
-            @NotBlank String slug,
-            @NotBlank String name,
+            @NotBlank @jakarta.validation.constraints.Size(max=140) String slug,
+            @NotBlank @jakarta.validation.constraints.Size(max=220) String name,
             String description,
             @NotNull UUID productId,
             @NotNull @Min(1) Integer editionSize,
@@ -65,10 +68,23 @@ public class DropController {
         if (drops.findBySlug(req.slug()).isPresent()) {
             throw new IllegalArgumentException("Drop slug already exists: " + req.slug());
         }
+        // Tạo Drop và checkout dùng chung khóa Product, tránh thay đổi chính sách giữa transaction.
+        var product = products.findLockedById(req.productId())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy sản phẩm"));
+        if (product.getStatus() != com.relic.catalog.domain.ProductStatus.ACTIVE || !product.isLimitedEdition() || !req.editionSize().equals(product.getEditionSize()))
+            throw new IllegalArgumentException("Edition size của Drop phải bằng edition size của sản phẩm giới hạn");
+        if (drops.findByProductId(req.productId()).isPresent())
+            throw new IllegalArgumentException("Sản phẩm đã có Drop");
         var drop = DropItem.create(req.slug(), req.name(), req.description(),
                 req.productId(), req.editionSize(), req.perAccountLimit(),
                 req.opensAt(), req.closesAt());
-        return DropView.from(drops.save(drop));
+        return DropView.from(drops.saveAndFlush(drop));
+    }
+
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public java.util.Map<String, String> handleConflict() {
+        return java.util.Map.of("code", "DROP_CONFLICT", "message", "Drop bị trùng hoặc vi phạm ràng buộc dữ liệu");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

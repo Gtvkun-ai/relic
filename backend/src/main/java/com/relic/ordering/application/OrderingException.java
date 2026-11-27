@@ -5,6 +5,7 @@ import java.util.UUID;
 public class OrderingException extends RuntimeException {
 
     public enum Reason {
+        DROP_CLOSED, DROP_ACCOUNT_LIMIT, DROP_EDITION_LIMIT,
         EMPTY_CART,
         PRODUCT_UNAVAILABLE,
         PRICE_CHANGED,
@@ -23,6 +24,10 @@ public class OrderingException extends RuntimeException {
         super(message, cause);
         this.reason = reason;
         this.productId = productId;
+    }
+
+    public static OrderingException drop(Reason reason, UUID productId, String message) {
+        return new OrderingException(reason, productId, message, null);
     }
 
     public static OrderingException emptyCart() {

@@ -14,6 +14,13 @@ import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
 
+    // Đếm cả đơn đang giữ hàng và đơn đã xác nhận; đơn hủy không chiếm suất.
+    @Query(value = "select coalesce(sum(i.quantity),0) from order_items i join orders o on o.id=i.order_id where i.product_id=:productId and o.status in ('PENDING_CONFIRMATION','CONFIRMED')", nativeQuery = true)
+    long activeQuantity(@Param("productId") UUID productId);
+
+    @Query(value = "select coalesce(sum(i.quantity),0) from order_items i join orders o on o.id=i.order_id where i.product_id=:productId and o.owner_id=:ownerId and o.status in ('PENDING_CONFIRMATION','CONFIRMED')", nativeQuery = true)
+    long activeQuantityForOwner(@Param("productId") UUID productId, @Param("ownerId") UUID ownerId);
+
     @EntityGraph(attributePaths = "items")
     List<Order> findByOwnerIdOrderByCreatedAtDesc(UUID ownerId);
 

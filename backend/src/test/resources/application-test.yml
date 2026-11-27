@@ -6,6 +6,7 @@ spring:
 
   modulith:
     events:
+      republish-outstanding-events-on-restart: false
       externalization:
         # Test suite thông thường không cần RabbitMQ. Nếu để true, mọi integration test publish order event
         # sẽ cố connect broker và biến một test PostgreSQL thành test distributed không cần thiết.

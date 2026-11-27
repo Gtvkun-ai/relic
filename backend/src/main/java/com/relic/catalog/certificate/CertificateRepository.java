@@ -10,6 +10,7 @@ public interface CertificateRepository extends JpaRepository<CertificateItem, UU
     Optional<CertificateItem> findByToken(String token);
     List<CertificateItem> findByOrderId(UUID orderId);
     List<CertificateItem> findByOwnerId(UUID ownerId);
+    List<CertificateItem> findByProductId(UUID productId);
     long countByProductId(UUID productId);
 }
 

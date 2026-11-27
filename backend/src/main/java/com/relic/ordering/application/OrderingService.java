@@ -3,6 +3,7 @@ package com.relic.ordering.application;
 import com.relic.cart.CartOperationException;
 import com.relic.cart.CartOperations;
 import com.relic.catalog.CatalogProducts;
+import com.relic.catalog.LimitedEditions;
 import com.relic.identity.IdentityContext;
 import com.relic.inventory.InventoryOperationException;
 import com.relic.inventory.InventoryOperations;
@@ -54,6 +55,7 @@ public class OrderingService implements OrderPayments {
     private final CartOperations carts;
     private final CatalogProducts catalogProducts;
     private final InventoryOperations inventory;
+    private final LimitedEditions limitedEditions;
     private final IdentityContext identityContext;
     private final ApplicationEventPublisher domainEvents;
 
@@ -62,6 +64,7 @@ public class OrderingService implements OrderPayments {
             CartOperations carts,
             CatalogProducts catalogProducts,
             InventoryOperations inventory,
+            LimitedEditions limitedEditions,
             IdentityContext identityContext,
             ApplicationEventPublisher domainEvents
     ) {
@@ -69,6 +72,7 @@ public class OrderingService implements OrderPayments {
         this.carts = carts;
         this.catalogProducts = catalogProducts;
         this.inventory = inventory;
+        this.limitedEditions = limitedEditions;
         this.identityContext = identityContext;
         this.domainEvents = domainEvents;
     }
@@ -89,10 +93,25 @@ public class OrderingService implements OrderPayments {
         }
 
         // Cart snapshot phục vụ UX. Ngay trước checkout phải hỏi lại Catalog để chống charge giá cũ.
+        // Khóa theo UUID trước khi kiểm tra chính sách/giá, tránh hai checkout cùng vượt quota.
+        var policies = new java.util.HashMap<UUID, LimitedEditions.Policy>();
+        cart.items().stream().map(CartOperations.Item::productId).distinct().sorted()
+                .forEach(id -> policies.put(id, limitedEditions.lockPolicy(id).orElseThrow(() -> OrderingException.productUnavailable(id))));
         var lines = cart.items().stream()
                 .map(this::revalidate)
+                .sorted(java.util.Comparator.comparing(OrderLineSnapshot::productId))
                 .toList();
         requireSingleCurrency(lines);
+        var now = Instant.now();
+        for (var line : lines) {
+            var policy = policies.get(line.productId());
+            if (!policy.canCheckout(now)) throw OrderingException.drop(OrderingException.Reason.DROP_CLOSED,
+                    line.productId(), "Drop chưa mở bán hoặc đã kết thúc");
+            if (policy.accountLimit() != null && orders.activeQuantityForOwner(line.productId(), actor.userId()) + line.quantity() > policy.accountLimit())
+                throw OrderingException.drop(OrderingException.Reason.DROP_ACCOUNT_LIMIT, line.productId(), "Vượt giới hạn mua trên mỗi tài khoản");
+            if (policy.editionSize() != null && orders.activeQuantity(line.productId()) + line.quantity() > policy.editionSize())
+                throw OrderingException.drop(OrderingException.Reason.DROP_EDITION_LIMIT, line.productId(), "Đã vượt số lượng phiên bản giới hạn");
+        }
 
         try {
             // CORE INVARIANT: reserve là đồng bộ và cùng transaction với Order.
@@ -149,7 +168,7 @@ public class OrderingService implements OrderPayments {
         var order = optional.get();
         if (!order.isUnpaidReservationExpired(Instant.now())) return;
         order.cancel();
-        order.getItems().forEach(item -> inventory.release(item.getProductId(), item.getQuantity()));
+        order.getItems().stream().sorted(java.util.Comparator.comparing(com.relic.ordering.domain.OrderItem::getProductId)).forEach(item -> inventory.release(item.getProductId(), item.getQuantity()));
         orders.saveAndFlush(order);
         domainEvents.publishEvent(new OrderCancelled(UUID.randomUUID(), order.getId(),
                 order.getOwnerId(), order.getCancelledAt()));
@@ -177,14 +196,16 @@ public class OrderingService implements OrderPayments {
     @Transactional
     @PreAuthorize("hasAnyRole('MERCHANT','ADMIN')")
     public OrderingModels.OrderView confirm(UUID orderId) {
-        var order = loadAny(orderId);
+        var order = orders.findLockedById(orderId).orElseThrow(() -> OrderingException.orderNotFound(orderId));
         if (order.isOnlinePaymentStarted()) {
             throw OrderingException.invalidState(orderId, "Online payment can only be confirmed through verified VNPay IPN");
         }
+        if (order.isUnpaidReservationExpired(Instant.now())) {
+            throw OrderingException.invalidState(orderId, "Reservation đã hết hạn; khách cần đặt lại đơn");
+        }
         try {
             // CORE INVARIANT: transition CONFIRMED và trừ stock thật phải cùng transaction.
-            order.confirm();
-            order.getItems().forEach(item -> inventory.commit(item.getProductId(), item.getQuantity()));
+            confirmWithCertificates(order);
             var saved = orders.saveAndFlush(order);
 
             // Side-effect thứ cấp (notification, analytics, RabbitMQ V7...) nghe event này sau commit.
@@ -210,10 +231,8 @@ public class OrderingService implements OrderPayments {
     public OrderingModels.OrderView cancel(UUID orderId) {
         var actor = identityContext.requireCurrentActor();
         var privileged = actor.hasRole(IdentityContext.Role.ADMIN) || actor.hasRole(IdentityContext.Role.MERCHANT);
-        var order = privileged
-                ? loadAny(orderId)
-                : orders.findDetailedByIdAndOwnerId(orderId, actor.userId())
-                        .orElseThrow(() -> OrderingException.orderNotFound(orderId));
+        var order = orders.findLockedById(orderId).filter(o -> privileged || o.getOwnerId().equals(actor.userId()))
+                .orElseThrow(() -> OrderingException.orderNotFound(orderId));
 
         if (order.isOnlinePaymentStarted()) {
             throw OrderingException.invalidState(orderId, "Online payment pending; cancellation requires provider reconciliation");
@@ -221,7 +240,7 @@ public class OrderingService implements OrderPayments {
         try {
             // CORE INVARIANT: cancel và release reservation phải thành công/rollback cùng nhau.
             order.cancel();
-            order.getItems().forEach(item -> inventory.release(item.getProductId(), item.getQuantity()));
+            order.getItems().stream().sorted(java.util.Comparator.comparing(com.relic.ordering.domain.OrderItem::getProductId)).forEach(item -> inventory.release(item.getProductId(), item.getQuantity()));
             var saved = orders.saveAndFlush(order);
 
             domainEvents.publishEvent(new OrderCancelled(
@@ -269,14 +288,13 @@ public class OrderingService implements OrderPayments {
         }
         try {
             if (succeeded) {
-                order.confirm();
-                order.getItems().forEach(item -> inventory.commit(item.getProductId(), item.getQuantity()));
+                confirmWithCertificates(order);
                 orders.saveAndFlush(order);
                 domainEvents.publishEvent(new OrderConfirmed(UUID.randomUUID(), order.getId(),
                         order.getOwnerId(), order.getConfirmedAt()));
             } else {
                 order.cancel();
-                order.getItems().forEach(item -> inventory.release(item.getProductId(), item.getQuantity()));
+                order.getItems().stream().sorted(java.util.Comparator.comparing(com.relic.ordering.domain.OrderItem::getProductId)).forEach(item -> inventory.release(item.getProductId(), item.getQuantity()));
                 orders.saveAndFlush(order);
                 domainEvents.publishEvent(new OrderCancelled(UUID.randomUUID(), order.getId(),
                         order.getOwnerId(), order.getCancelledAt()));
@@ -284,6 +302,17 @@ public class OrderingService implements OrderPayments {
         } catch (IllegalStateException invalidState) {
             throw new OrderPaymentException(OrderPaymentException.Reason.INVALID_STATE, orderId, invalidState.getMessage());
         }
+    }
+
+    /** Cấp chứng nhận cùng transaction xác nhận đơn; RabbitMQ chỉ xử lý side-effect sau commit. */
+    private void confirmWithCertificates(Order order) {
+        var items = order.getItems().stream().sorted(java.util.Comparator.comparing(com.relic.ordering.domain.OrderItem::getProductId)).toList();
+        items.forEach(item -> limitedEditions.lockPolicy(item.getProductId()).orElseThrow(() -> new IllegalStateException("Sản phẩm không tồn tại")));
+        order.confirm();
+        items.forEach(item -> {
+            inventory.commit(item.getProductId(), item.getQuantity());
+            limitedEditions.issue(item.getProductId(), order.getId(), order.getOwnerId(), item.getQuantity());
+        });
     }
 
     private OrderLineSnapshot revalidate(CartOperations.Item item) {
@@ -307,11 +336,6 @@ public class OrderingService implements OrderPayments {
         if (currencies.size() != 1) {
             throw OrderingException.multipleCurrencies();
         }
-    }
-
-    private Order loadAny(UUID orderId) {
-        return orders.findDetailedById(orderId)
-                .orElseThrow(() -> OrderingException.orderNotFound(orderId));
     }
 
     private static OrderingException mapInventory(InventoryOperationException error) {

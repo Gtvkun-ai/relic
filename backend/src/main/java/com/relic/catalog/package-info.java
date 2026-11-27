@@ -17,5 +17,8 @@
  *
  * <p>Nhờ vậy cache là technical edge, không phải business dependency.</p>
  */
-@org.springframework.modulith.ApplicationModule(displayName = "Catalog")
+@org.springframework.modulith.ApplicationModule(
+        displayName = "Catalog",
+        allowedDependencies = {"identity"}
+)
 package com.relic.catalog;
