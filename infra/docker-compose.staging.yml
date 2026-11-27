@@ -1,0 +1,35 @@
+# V19: Compose >= 2.24.4. Dùng cùng hai file Compose gốc V16.
+# Staging một VPS, chỉ frontend loopback; TLS reverse proxy do host quản lý.
+services:
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  rabbitmq:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  mailpit:
+    ports: !reset []
+  backend:
+    build: !reset null
+    image: ${RELIC_CORE_IMAGE:?Release digest required}
+    ports: !reset []
+    environment:
+      SPRING_PROFILES_ACTIVE: local,microservices
+      RELIC_MAIL_ENABLED: "false"
+  frontend:
+    build: !reset null
+    image: ${RELIC_FRONTEND_IMAGE:?Release digest required}
+    ports: !override ["127.0.0.1:${FRONTEND_PORT:-5173}:80"]
+  notification-service:
+    build: !reset null
+    image: ${RELIC_WORKER_IMAGE:?Release digest required}
+    environment:
+      RELIC_MAIL_ENABLED: "false"
+  analytics-service:
+    build: !reset null
+    image: ${RELIC_WORKER_IMAGE:?Release digest required}
+  ai-service:
+    build: !reset null
+    image: ${RELIC_AI_IMAGE:?Release digest required}

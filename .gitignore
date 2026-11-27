@@ -1,6 +1,5 @@
 # Java / Maven
 backend/target/
-services/*/target/
 backend/.mvn/timing.properties
 *.zip
 
@@ -20,3 +19,10 @@ frontend/.vite/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# V19: release state và build outputs
+services/**/target/
+release.json
+trivy-*.json
+__pycache__/
+*.pyc

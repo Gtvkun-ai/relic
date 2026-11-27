@@ -1,10 +1,14 @@
 name: RELIC CI
 
 on:
+  workflow_call:
   push:
     branches: [ master, main ]
   pull_request:
     branches: [ master, main ]
+
+permissions:
+  contents: read
 
 jobs:
   backend:
@@ -12,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -24,13 +30,22 @@ jobs:
         working-directory: backend
         run: |
           chmod +x mvnw
-          ./mvnw test -Dspring.profiles.active=test -Duser.timezone=UTC
+          ./mvnw -B test -Dspring.profiles.active=test -Duser.timezone=UTC
+      - name: Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-surefire
+          path: backend/target/surefire-reports/*.xml
+          retention-days: 14
 
   frontend:
     name: Frontend Lint & Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -42,6 +57,10 @@ jobs:
       - name: Install dependencies
         working-directory: frontend
         run: npm ci
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
 
       - name: TypeScript Check
         working-directory: frontend
@@ -58,6 +77,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           java-version: '21'
@@ -97,9 +118,65 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           java-version: '21'
           distribution: 'temurin'
           cache: maven
       - run: mvn -B -f services/ai/pom.xml verify
+
+  security:
+    name: Security gate (dependencies and secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # Không chạy lifecycle scripts chỉ để kiểm tra lockfile.
+      - name: Audit npm dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: Scan tracked source for secrets
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: fs
+          scan-ref: '.'
+          scanners: secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          hide-progress: true
+      - name: V19 deployment policy unit tests
+        run: python3 -m unittest discover -s infra/tests -v
+
+  staging-config:
+    name: V19 Compose staging policy (no deploy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate merged Compose with fake digests and random test secrets
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          export RELIC_STAGE_ENV_FILE="$tmp/staging.env"
+          export RELIC_STAGE_STATE_DIR="$tmp/state"
+          mkdir -m 700 "$RELIC_STAGE_STATE_DIR"
+          python3 infra/v19_prepare_env.py "$RELIC_STAGE_ENV_FILE" --origin https://staging.example.com --admin-email admin@example.com
+          PYTHONPATH=infra python3 - "$tmp/release.json" <<'PYCODE'
+          import json, sys
+          from pathlib import Path
+          from v19_release import IMAGES, compatibility
+          Path(sys.argv[1]).write_text(json.dumps({"version": 1, "repository": "owner/relic", "commit": "a"*40,
+            "compatibility": compatibility(), "images": {r: "ghcr.io/owner/relic/"+r+"@sha256:"+"a"*64 for r in IMAGES}}))
+          PYCODE
+          python3 infra/v19_deploy.py "$tmp/release.json" --check-config

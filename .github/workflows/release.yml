@@ -1,0 +1,165 @@
+name: RELIC Release V19
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      deploy_staging:
+        description: 'Deploy lên runner staging đã được bảo vệ'
+        type: boolean
+        default: false
+      staging_ai:
+        description: 'Staging đã bootstrap với AI (phải khớp profile đang chạy)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: relic-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Only release code already merged to default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+  ci:
+    needs: verify-ref
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build four images locally (no registry credentials yet)
+        id: build
+        env:
+          GOOGLE_CLIENT_ID: ${{ vars.RELIC_GOOGLE_CLIENT_ID }}
+        run: |
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t relic-core:scan backend
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t relic-worker:scan services/worker
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t relic-ai:scan services/ai
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" --build-arg "VITE_GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID" -t relic-frontend:scan frontend
+      - name: Trivy core (block HIGH/CRITICAL)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: relic-core:scan
+          version: v0.76.2
+          scan-type: image
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: trivy-core.json
+          exit-code: '1'
+          hide-progress: true
+      - name: Trivy worker (block HIGH/CRITICAL)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: relic-worker:scan
+          version: v0.76.2
+          scan-type: image
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: trivy-worker.json
+          exit-code: '1'
+          hide-progress: true
+      - name: Trivy ai (block HIGH/CRITICAL)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: relic-ai:scan
+          version: v0.76.2
+          scan-type: image
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: trivy-ai.json
+          exit-code: '1'
+          hide-progress: true
+      - name: Trivy frontend (block HIGH/CRITICAL)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: relic-frontend:scan
+          version: v0.76.2
+          scan-type: image
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: json
+          output: trivy-frontend.json
+          exit-code: '1'
+          hide-progress: true
+      - name: Save scan reports (even if gate fails)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-reports
+          path: trivy-*.json
+          retention-days: 30
+      # Chỉ đăng nhập sau khi tất cả image đã qua scan. Push đúng image vừa quét, không rebuild.
+      - name: Login GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish immutable digest manifest
+        env:
+          GOOGLE_CLIENT_ID: ${{ vars.RELIC_GOOGLE_CLIENT_ID }}
+        run: python3 infra/v19_release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relic-release
+          path: release.json
+          if-no-files-found: error
+          retention-days: 90
+  staging:
+    # Chỉ deploy khi chủ repo chủ động bật input; runner riêng, không chạy PR không tin cậy.
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_staging && github.ref_name == github.event.repository.default_branch
+    needs: publish
+    runs-on: [self-hosted, linux, relic-staging]
+    environment: staging
+    concurrency:
+      group: relic-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: relic-release
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy with health gate and compatible rollback
+        env:
+          RELIC_STAGE_ENV_FILE: ${{ vars.RELIC_STAGE_ENV_FILE }}
+          RELIC_STAGE_STATE_DIR: ${{ vars.RELIC_STAGE_STATE_DIR }}
+          STAGING_AI: ${{ inputs.staging_ai }}
+        run: |
+          args=()
+          if [[ "$STAGING_AI" == true ]]; then args+=(--ai); fi
+          python3 infra/v19_deploy.py release.json "${args[@]}"

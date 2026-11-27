@@ -2,3 +2,8 @@ target/
 .mvn/timing.properties
 .idea/
 *.iml
+.env
+.env.*
+!.env.example
+*.pem
+*.key

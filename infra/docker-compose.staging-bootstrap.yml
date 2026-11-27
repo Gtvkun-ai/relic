@@ -1,0 +1,11 @@
+# Chỉ sử dụng trong bootstrap staging mới; Core phải chạy monolith trước khi đặt marker.
+services:
+  backend:
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+  notification-service:
+    environment:
+      RELIC_CONSUMERS_ENABLED: "false"
+  analytics-service:
+    environment:
+      RELIC_CONSUMERS_ENABLED: "false"
