@@ -6,6 +6,6 @@
  */
 @org.springframework.modulith.ApplicationModule(
         displayName = "Ordering",
-        allowedDependencies = {"identity", "cart", "catalog", "inventory"}
+        allowedDependencies = {"reporting", "identity", "cart", "catalog", "inventory"}
 )
 package com.relic.ordering;

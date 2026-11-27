@@ -13,7 +13,9 @@ RUN mvn -B package -DskipTests
 FROM eclipse-temurin:21-jre-alpine AS runtime
 WORKDIR /app
 
-RUN addgroup -S relic && adduser -S relic -G relic
+# JasperReports cần AWT/fontconfig ngay cả khi xuất PDF headless trên Alpine.
+RUN apk add --no-cache fontconfig freetype font-dejavu \
+    && addgroup -S relic && adduser -S relic -G relic
 COPY --from=build /app/target/relic-backend-*.jar /app/app.jar
 RUN chown -R relic:relic /app
 
@@ -23,4 +25,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=6 \
     CMD wget -qO- http://127.0.0.1:8080/api/v1/health || exit 1
 
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-Djava.awt.headless=true", "-jar", "/app/app.jar"]

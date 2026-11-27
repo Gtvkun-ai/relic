@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { protectedApi } from './api-payment'
 import type { AuthResult } from './auth'
+import { downloadReport } from './report-download'
 
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
 type Notice = { id: string; orderId: string; type: string; occurredAt: string; read: boolean }
@@ -58,6 +59,12 @@ export function CertificatePanel({ auth }: { auth: AuthResult }) {
   const [items, setItems] = useState<Certificate[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [downloading, setDownloading] = useState<string | null>(null)
+  async function pdf(c: Certificate) {
+    setDownloading(c.token); setError('')
+    try { await downloadReport(base, `me/certificates/${encodeURIComponent(c.token)}/pdf`, auth, `relic-certificate-${c.serialNumber.replaceAll('/', '-')}.pdf`) }
+    catch (e) { setError(errorText(e)) } finally { setDownloading(null) }
+  }
   const load = useCallback(async () => {
     setLoading(true); setError('')
     try { setItems(await protectedApi<Certificate[]>(base, 'me/certificates', auth)) }
@@ -65,8 +72,8 @@ export function CertificatePanel({ auth }: { auth: AuthResult }) {
   }, [auth])
   useEffect(() => { void load() }, [load])
   return <div className="panel"><button className="secondary-btn" disabled={loading} onClick={() => void load()}>Làm mới ↻</button>
-    {error && <p role="alert">{error}</p>}{loading ? <p>Đang tải chứng nhận…</p> : !items.length ? <p>Chưa có chứng nhận. RELIC cấp một serial cho mỗi vật phẩm giới hạn khi đơn hàng được xác nhận.</p> : items.map(c => <article className="line-item" key={c.token}><div><small>RELIC / CERTIFICATE OF AUTHENTICITY</small><h3>{c.productName}</h3><p>Serial: <strong>{c.serialNumber}</strong></p><small>{new Date(c.issuedAt).toLocaleString('vi-VN')}</small><p><a href={`#/order/${c.orderId}`}>Xem đơn hàng ↗</a></p></div><a className="secondary-btn" target="_blank" rel="noreferrer" href={`${base}/api/v1/certificates/${encodeURIComponent(c.token)}`}>Xác minh ↗</a></article>)}
-    <small>Bản V12 hỗ trợ xác minh dữ liệu; xuất PDF sẽ được bổ sung ở V13.</small></div>
+    {error && <p role="alert">{error}</p>}{loading ? <p>Đang tải chứng nhận…</p> : !items.length ? <p>Chưa có chứng nhận. RELIC cấp một serial cho mỗi vật phẩm giới hạn khi đơn hàng được xác nhận.</p> : items.map(c => <article className="line-item" key={c.token}><div><small>RELIC / CERTIFICATE OF AUTHENTICITY</small><h3>{c.productName}</h3><p>Serial: <strong>{c.serialNumber}</strong></p><small>{new Date(c.issuedAt).toLocaleString('vi-VN')}</small><p><a href={`#/order/${c.orderId}`}>Xem đơn hàng ↗</a></p></div><div className="admin-actions"><button className="primary-btn" disabled={downloading !== null} onClick={() => void pdf(c)}>{downloading === c.token ? 'Đang tải…' : 'Tải PDF'}</button><a className="secondary-btn" target="_blank" rel="noreferrer" href={`${base}/api/v1/certificates/${encodeURIComponent(c.token)}`}>Xác minh ↗</a></div></article>)}
+    <small>Tải PDF chứng nhận bằng JasperReports. Chỉ chủ sở hữu được tải; mã xác minh vẫn tra cứu công khai.</small></div>
 }
 
 export function AdminDropPanel({ auth, products, drops, onCreated }: { auth: AuthResult; products: Product[]; drops: Drop[]; onCreated: () => Promise<void> }) {

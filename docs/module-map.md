@@ -208,3 +208,10 @@ Cart / Ordering ──▶ CatalogProducts ──▶ PostgreSQL
 ```
 
 Điều này giữ business graph của Spring Modulith không đổi: Redis là technical edge bên trong Catalog, tương tự RabbitMQ externalizer là technical edge bên ngoài Ordering event contract.
+
+## V13 — JasperReports
+
+- `reporting` là module kỹ thuật thuần, không truy vấn DB; `catalog` và `ordering` được phép dùng public class `ReportPdf`.
+- Ordering chỉ đọc `orders`, `order_items`; metadata Drop/certificate qua `catalog.DropReportCatalog`, không import repository nội bộ Catalog.
+- Certificate PDF chỉ tải bởi CUSTOMER đúng chủ sở hữu, báo cáo toàn hệ thống chỉ ADMIN. REST và broker V12 không đổi.
+- Mẫu JRXML trong `backend/src/main/resources/reports/`. Xem `RELIC_V13_HUONG_DAN.md` để demo và kiểm thử.

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- V13: mẫu JRXML 7, nội dung hiển thị tiếng Việt; dữ liệu do server cung cấp. -->
+<jasperReport name="relic_drop_performance" language="java" pageWidth="595" pageHeight="842" columnWidth="515" leftMargin="40" rightMargin="40" topMargin="40" bottomMargin="40" whenNoDataType="AllSectionsNoDetail">
+<parameter name="PERIOD" class="java.lang.String"/>
+<parameter name="GENERATED" class="java.lang.String"/>
+<parameter name="COUNT" class="java.lang.Long"/>
+<parameter name="NAME" class="java.lang.String"/>
+<parameter name="STATUS" class="java.lang.String"/>
+<parameter name="RATE" class="java.lang.String"/>
+<parameter name="CAP" class="java.lang.Integer"/>
+<parameter name="ISSUED" class="java.lang.Long"/>
+<field name="currency" class="java.lang.String"/>
+<field name="count" class="java.lang.Long"/>
+<field name="amount" class="java.math.BigDecimal"/>
+<title height="370">
+<element kind="staticText" x="0" y="0" width="515" height="24" fontName="DejaVu Sans" fontSize="11" bold="true" forecolor="#9A6D26"><text>RELIC  /  BACK OFFICE</text></element>
+<element kind="staticText" x="0" y="32" width="515" height="35" fontName="DejaVu Sans" fontSize="22" bold="true" forecolor="#18212E"><text>Báo cáo hiệu suất Drop</text></element>
+<element kind="textField" x="0" y="74" width="515" height="24" fontName="DejaVu Sans" fontSize="11" forecolor="#526075"><expression>$P{PERIOD}</expression></element>
+<element kind="staticText" x="0" y="103" width="515" height="32" fontName="DejaVu Sans" fontSize="10" forecolor="#526075"><text>Tính vật phẩm trong đơn CONFIRMED được đặt trong thời gian mở bán. Đơn xác nhận sau khi đóng vẫn được tính.</text></element>
+<element kind="textField" x="0" y="141" width="515" height="54" fontName="DejaVu Sans" fontSize="17" bold="true" forecolor="#18212E" textAdjust="ScaleFont"><expression>$P{NAME}</expression></element>
+<element kind="textField" x="0" y="200" width="515" height="24" fontName="DejaVu Sans" fontSize="11" ><expression>"Trạng thái: " + $P{STATUS}</expression></element>
+<element kind="textField" x="0" y="231" width="515" height="24" fontName="DejaVu Sans" fontSize="13" ><expression>"Giới hạn phát hành: " + $P{CAP} + " bản"</expression></element>
+<element kind="textField" x="0" y="260" width="515" height="24" fontName="DejaVu Sans" fontSize="13" bold="true" forecolor="#9A6D26"><expression>"Đã bán trong Drop: " + $P{COUNT} + " bản (" + $P{RATE} + ")"</expression></element>
+<element kind="textField" x="0" y="289" width="515" height="24" fontName="DejaVu Sans" fontSize="11" ><expression>"Chứng nhận đã cấp của sản phẩm (toàn thời gian): " + $P{ISSUED}</expression></element>
+<element kind="staticText" x="0" y="322" width="515" height="40" fontName="DejaVu Sans" fontSize="10" forecolor="#526075"><text>Chứng nhận và số đã bán trong Drop có thể khác nhau do dữ liệu lịch sử. Giá trị dưới đây chỉ tính dòng hàng thuộc sản phẩm Drop.</text></element>
+</title>
+<columnHeader height="25">
+<element kind="staticText" x="0" y="0" width="130" height="25" fontName="DejaVu Sans" fontSize="10" bold="true" mode="Opaque" backcolor="#18212E" forecolor="#FFFFFF" hTextAlign="Center" vTextAlign="Middle"><text>Tiền tệ</text></element>
+<element kind="staticText" x="130" y="0" width="150" height="25" fontName="DejaVu Sans" fontSize="10" bold="true" mode="Opaque" backcolor="#18212E" forecolor="#FFFFFF" hTextAlign="Center" vTextAlign="Middle"><text>Số bản đã bán</text></element>
+<element kind="staticText" x="280" y="0" width="235" height="25" fontName="DejaVu Sans" fontSize="10" bold="true" mode="Opaque" backcolor="#18212E" forecolor="#FFFFFF" hTextAlign="Right" vTextAlign="Middle"><text>Giá trị dòng hàng</text></element>
+</columnHeader>
+<detail><band height="24">
+<element kind="textField" x="0" y="0" width="130" height="24" fontName="DejaVu Sans" fontSize="10" hTextAlign="Center" vTextAlign="Middle"><expression>$F{currency}</expression></element>
+<element kind="textField" x="130" y="0" width="150" height="24" fontName="DejaVu Sans" fontSize="10" hTextAlign="Center" vTextAlign="Middle"><expression>$F{count}</expression></element>
+<element kind="textField" x="280" y="0" width="235" height="24" fontName="DejaVu Sans" fontSize="10" hTextAlign="Right" vTextAlign="Middle" pattern="#,##0.00"><expression>$F{amount}</expression></element>
+</band></detail>
+<pageFooter height="30">
+<element kind="textField" x="0" y="5" width="390" height="20" fontName="DejaVu Sans" fontSize="9" forecolor="#526075"><expression>"Xuất lúc: " + $P{GENERATED}</expression></element>
+<element kind="textField" x="390" y="5" width="125" height="20" fontName="DejaVu Sans" fontSize="9" hTextAlign="Right" forecolor="#526075"><expression>"Trang " + $V{PAGE_NUMBER}</expression></element>
+</pageFooter>
+</jasperReport>

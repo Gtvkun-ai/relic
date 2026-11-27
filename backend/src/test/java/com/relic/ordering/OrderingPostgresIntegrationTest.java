@@ -44,6 +44,7 @@ class OrderingPostgresIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired UserAccountRepository accounts;
     @Autowired PasswordEncoder passwordEncoder;
+    @Autowired com.relic.ordering.report.SalesReportQuery salesReportQuery;
 
     @BeforeEach
     void cleanDatabase() {
@@ -311,6 +312,103 @@ class OrderingPostgresIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
         mockMvc.perform(get("/api/v1/me/certificates").header("Authorization","Bearer " + stranger))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        var certToken = jdbc.queryForObject("select token from certificates where order_id=? and serial_number='001/5'", String.class, order);
+        String path = "/api/v1/me/certificates/{token}/pdf";
+        mockMvc.perform(get(path, certToken)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(path, certToken).header("Authorization", "Bearer " + stranger)).andExpect(status().isNotFound());
+        var pdf = mockMvc.perform(get(path, certToken).header("Authorization", "Bearer " + buyer))
+                .andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().contentType(MediaType.APPLICATION_PDF))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(pdfText(pdf)).contains("001/5", certToken);
+        assertThat(jdbc.queryForObject("select count(*) from certificates where order_id=?", Integer.class, order)).isEqualTo(2);
+    }
+
+    @Test
+    void v13ReportUsesConfirmedTimeInVietnamAndChecksAdminRole() throws Exception {
+        // 17:00 UTC là 00:00 ngày kế tiếp tại Việt Nam. Mốc cuối không được tính.
+        var start = Instant.parse("2026-11-26T17:00:00Z");
+        var end = start.plusSeconds(86400);
+        insertReportOrder("CONFIRMED", "VND", "125.00", start);
+        insertReportOrder("CONFIRMED", "USD", "8.00", start.plusSeconds(1));
+        insertReportOrder("CONFIRMED", "VND", "999.00", start.minusSeconds(1));
+        insertReportOrder("CONFIRMED", "VND", "999.00", end);
+        insertReportOrder("CANCELLED", "VND", "999.00", start);
+        insertReportOrder("PENDING_CONFIRMATION", "VND", "999.00", start);
+        var date = java.time.LocalDate.of(2026, 11, 27);
+        var rows = salesReportQuery.revenue(date, date);
+        assertThat(rows).hasSize(2);
+        assertThat(rows).allMatch(r -> r.day().equals(date) && r.orders() == 1);
+        assertThat(rows.stream().filter(r -> r.currency().equals("VND")).findFirst().orElseThrow().amount()).isEqualByComparingTo("125.00");
+        assertThat(rows.stream().filter(r -> r.currency().equals("USD")).findFirst().orElseThrow().amount()).isEqualByComparingTo("8.00");
+        var admin = createStaffAndLogin("reports-admin@example.com", "password-123", UserRole.ADMIN);
+        var merchant = createMerchantAndLogin("reports-merchant@example.com", "password-123");
+        var buyer = register("reports-buyer@example.com", "password-123");
+        String path = "/api/v1/admin/reports/revenue/pdf";
+        mockMvc.perform(get(path).param("from", "2026-11-27").param("to", "2026-11-27")).andExpect(status().isUnauthorized());
+        for (var token : java.util.List.of(buyer, merchant)) {
+            mockMvc.perform(get(path).param("from", "2026-11-27").param("to", "2026-11-27")
+                    .header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
+        }
+        var response = mockMvc.perform(get(path).param("from", "2026-11-27").param("to", "2026-11-27")
+                .header("Authorization", "Bearer " + admin)).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().contentType(MediaType.APPLICATION_PDF))
+                .andReturn().getResponse();
+        assertThat(response.getHeader("Cache-Control")).contains("no-store");
+        assertThat(response.getHeader("Content-Disposition")).contains("attachment");
+        assertThat(pdfText(response.getContentAsByteArray())).contains("125.00", "USD", "VND");
+        mockMvc.perform(get(path).param("from", "2026-11-28").param("to", "2026-11-27")
+                .header("Authorization", "Bearer " + admin)).andExpect(status().isBadRequest());
+    }
+
+    private UUID insertReportOrder(String status, String currency, String amount, Instant timestamp) {
+        var id = UUID.randomUUID();
+        var at = Timestamp.from(timestamp);
+        jdbc.update("""
+                insert into orders(id,owner_id,source_cart_id,status,currency,subtotal,online_payment_started,version,created_at,updated_at,confirmed_at,cancelled_at,reservation_expires_at)
+                values (?,?,?,?,?,?,true,0,?,?,?,?,?)
+                """, id, UUID.randomUUID(), UUID.randomUUID(), status, currency, new BigDecimal(amount), at, at,
+                status.equals("CONFIRMED") ? at : null, status.equals("CANCELLED") ? at : null,
+                Timestamp.from(timestamp.plusSeconds(900)));
+        return id;
+    }
+
+    @Test
+    void v13DropReportCountsOnlyConfirmedLinesInDropWindow() throws Exception {
+        var start = Instant.parse("2026-11-26T17:00:00Z");
+        var end = start.plusSeconds(3600);
+        var product = limitedDrop(5, 2, start, end);
+        var dropId = jdbc.queryForObject("select id from drops where product_id=?", UUID.class, product);
+        for (var status : java.util.List.of("CONFIRMED", "CANCELLED", "PENDING_CONFIRMATION")) {
+            var id = insertReportOrder(status, "VND", "200.00", start.plusSeconds(1));
+            insertReportLine(id, product);
+        }
+        insertReportLine(insertReportOrder("CONFIRMED", "VND", "200.00", end), product);
+        // Đơn đặt trong kỳ nhưng xác nhận sau khi đóng vẫn được tính theo chính sách báo cáo.
+        jdbc.update("update orders set confirmed_at=? where status='CONFIRMED' and created_at<?", Timestamp.from(end.plusSeconds(1)), Timestamp.from(end));
+        var snapshot = salesReportQuery.drop(dropId);
+        assertThat(snapshot.rows()).hasSize(1);
+        assertThat(snapshot.rows().getFirst().confirmedUnits()).isEqualTo(2);
+        assertThat(snapshot.rows().getFirst().amount()).isEqualByComparingTo("200.00");
+        var admin = createStaffAndLogin("drop-report-admin@example.com", "password-123", UserRole.ADMIN);
+        var pdf = mockMvc.perform(get("/api/v1/admin/reports/drops/{id}/pdf", dropId)
+                .header("Authorization", "Bearer " + admin)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(pdfText(pdf)).contains("40.0%", "VND");
+        mockMvc.perform(get("/api/v1/admin/reports/drops/{id}/pdf", UUID.randomUUID())
+                .header("Authorization", "Bearer " + admin)).andExpect(status().isNotFound());
+    }
+
+    private void insertReportLine(UUID order, UUID product) {
+        jdbc.update("""
+                insert into order_items(id,order_id,product_id,product_slug,product_name,unit_price,currency,quantity)
+                values (?,?,?,'report-test','V13 fixture',100,'VND',2)
+                """, UUID.randomUUID(), order, product);
+    }
+
+    private String pdfText(byte[] pdf) throws Exception {
+        var reader = new com.lowagie.text.pdf.PdfReader(pdf);
+        try { return new com.lowagie.text.pdf.parser.PdfTextExtractor(reader).getTextFromPage(1); }
+        finally { reader.close(); }
     }
 
     @Test
@@ -349,9 +447,13 @@ class OrderingPostgresIntegrationTest {
     }
 
     private String createMerchantAndLogin(String email, String password) throws Exception {
-        var merchant = UserAccount.register(email, passwordEncoder.encode(password));
-        merchant.grantRole(UserRole.MERCHANT);
-        accounts.saveAndFlush(merchant);
+        return createStaffAndLogin(email, password, UserRole.MERCHANT);
+    }
+
+    private String createStaffAndLogin(String email, String password, UserRole role) throws Exception {
+        var staff = UserAccount.register(email, passwordEncoder.encode(password));
+        staff.grantRole(role);
+        accounts.saveAndFlush(staff);
 
         var result = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

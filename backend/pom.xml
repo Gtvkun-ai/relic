@@ -16,6 +16,7 @@
 
 	<properties>
 		<java.version>21</java.version>
+		<jasperreports.version>7.0.6</jasperreports.version>
 		<spring-modulith.version>2.1.1</spring-modulith.version>
 	</properties>
 
@@ -36,6 +37,28 @@
 	</dependencyManagement>
 
 	<dependencies>
+		<!-- V13: JasperReports 7 tách engine, PDF, font Unicode và trình biên dịch JDT. -->
+		<dependency>
+			<groupId>net.sf.jasperreports</groupId>
+			<artifactId>jasperreports</artifactId>
+			<version>${jasperreports.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>net.sf.jasperreports</groupId>
+			<artifactId>jasperreports-pdf</artifactId>
+			<version>${jasperreports.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>net.sf.jasperreports</groupId>
+			<artifactId>jasperreports-fonts</artifactId>
+			<version>${jasperreports.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>net.sf.jasperreports</groupId>
+			<artifactId>jasperreports-jdt</artifactId>
+			<version>${jasperreports.version}</version>
+		</dependency>
+
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-jpa</artifactId>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- V13: mẫu JRXML 7, nội dung hiển thị tiếng Việt; dữ liệu do server cung cấp. -->
+<jasperReport name="relic_certificate" language="java" pageWidth="595" pageHeight="842" columnWidth="515" leftMargin="40" rightMargin="40" topMargin="40" bottomMargin="40">
+<parameter name="PRODUCT" class="java.lang.String"/>
+<parameter name="SERIAL" class="java.lang.String"/>
+<parameter name="ISSUED" class="java.lang.String"/>
+<parameter name="TOKEN" class="java.lang.String"/>
+
+<title height="700">
+<element kind="staticText" x="0" y="0" width="515" height="36" fontName="DejaVu Sans" fontSize="24" bold="true" forecolor="#9A6D26" hTextAlign="Center"><text>R E L I C</text></element>
+<element kind="staticText" x="0" y="48" width="515" height="28" fontName="DejaVu Sans" fontSize="17" bold="true" forecolor="#18212E" hTextAlign="Center"><text>CERTIFICATE OF AUTHENTICITY</text></element>
+<element kind="staticText" x="0" y="82" width="515" height="24" fontName="DejaVu Sans" fontSize="11" forecolor="#526075" hTextAlign="Center"><text>CHỨNG NHẬN VẬT PHẨM PHIÊN BẢN GIỚI HẠN</text></element>
+<element kind="staticText" x="0" y="141" width="515" height="20" fontName="DejaVu Sans" fontSize="10" forecolor="#9A6D26" hTextAlign="Center"><text>VẬT PHẨM SƯU TẦM</text></element>
+<element kind="textField" x="10" y="170" width="495" height="85" fontName="DejaVu Sans" fontSize="22" bold="true" forecolor="#18212E" textAdjust="ScaleFont" hTextAlign="Center"><expression>$P{PRODUCT}</expression></element>
+<element kind="staticText" x="0" y="280" width="515" height="21" fontName="DejaVu Sans" fontSize="11" forecolor="#526075" hTextAlign="Center"><text>SỐ PHÁT HÀNH / EDITION NUMBER</text></element>
+<element kind="textField" x="0" y="306" width="515" height="68" fontName="DejaVu Sans" fontSize="40" bold="true" forecolor="#9A6D26" hTextAlign="Center"><expression>$P{SERIAL}</expression></element>
+<element kind="staticText" x="0" y="396" width="515" height="22" fontName="DejaVu Sans" fontSize="11" forecolor="#526075" hTextAlign="Center"><text>Ngày cấp chứng nhận</text></element>
+<element kind="textField" x="0" y="420" width="515" height="25" fontName="DejaVu Sans" fontSize="13" hTextAlign="Center"><expression>$P{ISSUED}</expression></element>
+<element kind="staticText" x="0" y="476" width="515" height="22" fontName="DejaVu Sans" fontSize="11" bold="true" forecolor="#18212E" hTextAlign="Center"><text>MÃ XÁC MINH</text></element>
+<element kind="textField" x="0" y="503" width="515" height="32" fontName="DejaVu Sans" fontSize="12" textAdjust="ScaleFont" hTextAlign="Center"><expression>$P{TOKEN}</expression></element>
+<element kind="staticText" x="10" y="555" width="495" height="44" fontName="DejaVu Sans" fontSize="11" forecolor="#526075" hTextAlign="Center"><text>Tra cứu mã tại /api/v1/certificates/&lt;token&gt; trên hệ thống RELIC. PDF không thay thế dữ liệu chứng nhận trên hệ thống.</text></element>
+<element kind="staticText" x="0" y="660" width="515" height="25" fontName="DejaVu Sans" fontSize="12" forecolor="#9A6D26" bold="true" hTextAlign="Center"><text>RELIC  /  COLLECT WHAT MATTERS</text></element>
+</title>
+</jasperReport>

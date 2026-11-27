@@ -19,6 +19,6 @@
  */
 @org.springframework.modulith.ApplicationModule(
         displayName = "Catalog",
-        allowedDependencies = {"identity"}
+        allowedDependencies = {"reporting", "identity"}
 )
 package com.relic.catalog;
