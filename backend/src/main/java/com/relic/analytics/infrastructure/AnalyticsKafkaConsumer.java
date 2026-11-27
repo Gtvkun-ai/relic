@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 
+@org.springframework.context.annotation.Profile("!microservices")
 @Component
 @ConditionalOnProperty(name="relic.analytics.enabled", havingValue="true")
 public class AnalyticsKafkaConsumer {

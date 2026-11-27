@@ -20,6 +20,7 @@ import java.util.UUID;
  * PostgreSQL SKIP LOCKED ngăn gửi trùng giữa các instance đang chạy; nếu crash sau SMTP
  * nhưng trước DB commit thì vẫn có thể gửi lặp (at-least-once): không tự nhận exactly once.
  */
+@org.springframework.context.annotation.Profile("!microservices")
 @Component
 public class NotificationEmailDispatch {
     private static final Logger log = LoggerFactory.getLogger(NotificationEmailDispatch.class);

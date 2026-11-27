@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 
+@org.springframework.context.annotation.Profile("!microservices")
 @Component
 @ConditionalOnProperty(name = "spring.modulith.events.externalization.enabled", havingValue = "true", matchIfMissing = true)
 public class NoticeRabbitConsumer {

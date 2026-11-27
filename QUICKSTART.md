@@ -120,3 +120,16 @@ npx tsc -b
 npm run build
 ```
 
+
+## 7. V15 — Spring Kafka
+
+`docker compose --profile app --profile mail up -d --build` (trong `infra/`) bổ sung Kafka KRaft, tổng cộng 7 container khi bật cả hai profile. Không xóa volume PostgreSQL. Flyway chạy migration V14 cho phiên bản ứng dụng V15.
+
+- Trang chủ: Bán chạy / Thịnh hành 7 ngày.
+- Tài khoản Merchant/Admin → Analytics: `#/admin/analytics` (hoặc `http://localhost:5173/#/admin/analytics`).
+- Xem `RELIC_V15_HUONG_DAN.md` để chạy test Kafka và demo mất broker.
+
+
+## V16 — Microservices
+
+Đọc `RELIC_V16_HUONG_DAN.md` trước khi chuyển DB sang mode microservices. Sau cutover phải dùng cả `docker-compose.yml` và `docker-compose.microservices.yml`; không khởi động consumer monolith trên DB đã cutover.

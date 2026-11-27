@@ -1,0 +1,109 @@
+# V16: dùng kèm docker-compose.yml; chạy cutover trước lần đầu.
+services:
+  backend:
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local},microservices
+      RELIC_NOTIFICATION_URL: http://notification-service:8081
+      RELIC_ANALYTICS_URL: http://analytics-service:8082
+      RELIC_NOTIFICATION_TOKEN: ${RELIC_NOTIFICATION_TOKEN:?Set RELIC_NOTIFICATION_TOKEN in .env}
+      RELIC_ANALYTICS_TOKEN: ${RELIC_ANALYTICS_TOKEN:?Set RELIC_ANALYTICS_TOKEN in .env}
+      RELIC_RABBIT_EXTERNALIZATION_ENABLED: "true"
+      # Core không gửi email trực tiếp ở profile microservices.
+      RELIC_MAIL_ENABLED: "false"
+  notification-db:
+    image: postgres:17-alpine
+    profiles: [distributed]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: relic_notification
+      POSTGRES_USER: relic_notice
+      POSTGRES_PASSWORD: ${RELIC_NOTIFICATION_DB_PASSWORD:?Set RELIC_NOTIFICATION_DB_PASSWORD in .env}
+    volumes:
+      - relic-notification-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relic_notice -d relic_notification"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  analytics-db:
+    image: postgres:17-alpine
+    profiles: [distributed]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: relic_analytics
+      POSTGRES_USER: relic_stats
+      POSTGRES_PASSWORD: ${RELIC_ANALYTICS_DB_PASSWORD:?Set RELIC_ANALYTICS_DB_PASSWORD in .env}
+    volumes:
+      - relic-analytics-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relic_stats -d relic_analytics"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  notification-service:
+    build: ../services/worker
+    image: relic-notification:local
+    profiles: [distributed]
+    restart: unless-stopped
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: notification
+      RELIC_WORKER_ROLE: notification
+      PORT: 8081
+      SPRING_DATASOURCE_URL: jdbc:postgresql://notification-db:5432/relic_notification
+      SPRING_DATASOURCE_USERNAME: relic_notice
+      SPRING_DATASOURCE_PASSWORD: ${RELIC_NOTIFICATION_DB_PASSWORD}
+      RELIC_SERVICE_TOKEN: ${RELIC_NOTIFICATION_TOKEN}
+      RELIC_CORE_URL: http://backend:8080
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      RELIC_CONSUMERS_ENABLED: ${RELIC_CONSUMERS_ENABLED:-true}
+      RELIC_MAIL_ENABLED: ${RELIC_MAIL_ENABLED:-false}
+      RELIC_MAIL_FROM: ${RELIC_MAIL_FROM:-no-reply@relic.local}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-false}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+  analytics-service:
+    build: ../services/worker
+    image: relic-analytics:local
+    profiles: [distributed]
+    restart: unless-stopped
+    depends_on:
+      analytics-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: analytics
+      RELIC_WORKER_ROLE: analytics
+      PORT: 8082
+      SPRING_DATASOURCE_URL: jdbc:postgresql://analytics-db:5432/relic_analytics
+      SPRING_DATASOURCE_USERNAME: relic_stats
+      SPRING_DATASOURCE_PASSWORD: ${RELIC_ANALYTICS_DB_PASSWORD}
+      RELIC_SERVICE_TOKEN: ${RELIC_ANALYTICS_TOKEN}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      RELIC_CONSUMERS_ENABLED: ${RELIC_CONSUMERS_ENABLED:-true}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+volumes:
+  relic-notification-data:
+  relic-analytics-data:

@@ -1,0 +1,8 @@
+# V16: chỉ bật sau cutover; producer ở Core, consumer ở service riêng.
+relic:
+  services:
+    split: true
+    notification-url: ${RELIC_NOTIFICATION_URL}
+    notification-token: ${RELIC_NOTIFICATION_TOKEN}
+    analytics-url: ${RELIC_ANALYTICS_URL}
+    analytics-token: ${RELIC_ANALYTICS_TOKEN}

@@ -51,3 +51,38 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+
+  microservices:
+    name: V16 Worker & Distributed Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+      - name: Worker tests and package
+        run: mvn -B -f services/worker/pom.xml verify
+      - name: Start isolated V16 monolith database and cut over
+        working-directory: infra
+        run: |
+          cp .env.example .env
+          docker compose --profile app --profile mail up -d --build --wait
+          python3 v16_cutover.py --apply
+          docker compose -f docker-compose.yml -f docker-compose.microservices.yml --profile app --profile mail --profile distributed up -d --build --wait
+      - name: Fault isolation and recovery smoke test
+        working-directory: infra
+        env:
+          V16_ADMIN_EMAIL: admin@relic.local
+          V16_ADMIN_PASSWORD: admin-secret-2026
+        run: python3 v16_smoke.py --local-only
+      - name: Diagnostics
+        if: failure()
+        working-directory: infra
+        run: docker compose -f docker-compose.yml -f docker-compose.microservices.yml --profile app --profile mail --profile distributed logs --tail=120
+      - name: Cleanup isolated CI stack
+        if: always()
+        working-directory: infra
+        run: docker compose -f docker-compose.yml -f docker-compose.microservices.yml --profile app --profile mail --profile distributed down -v

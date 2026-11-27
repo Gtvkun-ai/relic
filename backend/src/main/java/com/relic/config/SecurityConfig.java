@@ -44,6 +44,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/api/v1/health").permitAll()
+                        // V16: endpoint nội bộ xác thực service token ngay tại controller.
+                        .requestMatchers(HttpMethod.GET, "/internal/v1/notification/email/*").permitAll()
                         // GraphQL quản trị: chặn ngay tại HTTP, kể cả truy vấn introspection.
                         .requestMatchers("/api/v1/admin/graphql", "/api/v1/admin/graphql/**").hasAnyRole("ADMIN", "MERCHANT")
                         .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn", "/api/v1/payments/vnpay/return").permitAll()

@@ -41,7 +41,9 @@ public class OrderNotificationListener {
     private final boolean brokerEnabled;
 
     public OrderNotificationListener(NotificationIntentStore intents, NotificationOutbox outbox,
-            @Value("${spring.modulith.events.externalization.enabled:true}") boolean brokerEnabled) {
+            @Value("${spring.modulith.events.externalization.enabled:true}") boolean brokerEnabled,
+            @Value("${relic.services.split:false}") boolean split) {
+        if (split && !brokerEnabled) throw new IllegalStateException("Microservices cần RabbitMQ externalization");
         this.intents = intents;
         this.outbox = outbox;
         this.brokerEnabled = brokerEnabled;
