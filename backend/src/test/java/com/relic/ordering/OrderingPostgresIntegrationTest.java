@@ -437,6 +437,77 @@ class OrderingPostgresIntegrationTest {
                 .andExpect(status().isOk());
     }
 
+    // V14: HTTP + JWT thật + GraphQL + PostgreSQL; không mock resolver.
+    @Test
+    void v14GraphqlRequiresStaffRole() throws Exception {
+        String payload = "{\"query\":\"{ catalogSummary { products } }\"}";
+        mockMvc.perform(post("/api/v1/admin/graphql").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isUnauthorized());
+        String customer = register("graphql-customer@example.com", "password-123");
+        mockMvc.perform(post("/api/v1/admin/graphql").header("Authorization", "Bearer " + customer)
+                        .contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void v14GraphqlReadsPageAndNestedRelations() throws Exception {
+        String staff = createStaffAndLogin("graphql-staff@example.com", "password-123", UserRole.MERCHANT);
+        var first = insertProduct("graphql-a", "A", new BigDecimal("123.45"), "VND", "ACTIVE");
+        insertProduct("graphql-b", "B", new BigDecimal("200.00"), "VND", "ARCHIVED");
+        var collection = UUID.randomUUID();
+        var now = Timestamp.from(Instant.now());
+        jdbc.update("insert into product_collections(id,slug,name,description,active,created_at,updated_at) values (?,?,?,?,?,?,?)",
+                collection, "graphql-collection", "GraphQL Collection", "Demo", true, now, now);
+        jdbc.update("update products set collection_id = ?, limited_edition = true, edition_size = 10 where id = ?", collection, first);
+        var dropId = UUID.randomUUID();
+        jdbc.update("""
+                insert into drops(id,slug,name,product_id,edition_size,per_account_limit,opens_at,closes_at,status,created_at,updated_at)
+                values (?,?,?,?,?,?,?,?,?,now(),now())
+                """, dropId, "graphql-drop", "GraphQL Drop", first, 10, 2,
+                Timestamp.from(Instant.now().minusSeconds(60)), Timestamp.from(Instant.now().plusSeconds(3600)), "LIVE");
+        mockMvc.perform(post("/api/v1/admin/graphql").header("Authorization", "Bearer " + staff)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"query":"{ catalogSummary { products activeProducts archivedProducts } adminProducts(size:1,status:ACTIVE) { totalItems totalPages items { id price status collection { name } drop { id } } } adminCollections { totalItems } adminDrops { totalItems } }"}
+                        """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(jsonPath("$.data.catalogSummary.products").value("2"))
+                .andExpect(jsonPath("$.data.catalogSummary.archivedProducts").value("1"))
+                .andExpect(jsonPath("$.data.adminProducts.totalItems").value("1"))
+                .andExpect(jsonPath("$.data.adminProducts.items[0].id").value(first.toString()))
+                .andExpect(jsonPath("$.data.adminProducts.items[0].price").value("123.45"))
+                .andExpect(jsonPath("$.data.adminProducts.items[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.data.adminProducts.items[0].collection.name").value("GraphQL Collection"))
+                .andExpect(jsonPath("$.data.adminProducts.items[0].drop.id").value(dropId.toString()))
+                .andExpect(jsonPath("$.data.adminCollections.totalItems").value("1"))
+                .andExpect(jsonPath("$.data.adminDrops.totalItems").value("1"));
+    }
+
+    @Test
+    void v14GraphqlRejectsOversizedPageAndMutation() throws Exception {
+        String staff = createStaffAndLogin("graphql-admin@example.com", "password-123", UserRole.ADMIN);
+        mockMvc.perform(post("/api/v1/admin/graphql").header("Authorization", "Bearer " + staff)
+                        .contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"{ adminProducts(size:51) { totalItems } }\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.errors[0]").exists());
+        // Không có Mutation root; request invalid được GraphQL trả errors (HTTP tùy media type).
+        mockMvc.perform(post("/api/v1/admin/graphql").header("Authorization", "Bearer " + staff)
+                        .contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"mutation { archiveProduct }\"}"))
+                .andExpect(jsonPath("$.errors[0]").exists());
+    }
+
+    @Test
+    void v14GraphqlRejectsExcessiveAliases() throws Exception {
+        String staff = createStaffAndLogin("graphql-limit@example.com", "password-123", UserRole.ADMIN);
+        var query = new StringBuilder("{");
+        for (int i = 0; i < 110; i++) query.append(" alias").append(i).append(": catalogSummary { products } ");
+        query.append("}");
+        mockMvc.perform(post("/api/v1/admin/graphql").header("Authorization", "Bearer " + staff)
+                        .contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"" + query + "\"}"))
+                .andExpect(jsonPath("$.errors[0]").exists());
+    }
+
     private String register(String email, String password) throws Exception {
         var result = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)

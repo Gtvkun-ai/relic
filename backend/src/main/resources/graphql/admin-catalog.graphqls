@@ -1,0 +1,18 @@
+# V14: API chỉ đọc; không khai báo Mutation để tránh nhân đôi luồng ghi REST.
+enum CatalogStatus { DRAFT ACTIVE ARCHIVED }
+type Query {
+  catalogSummary: CatalogSummary!
+  adminProducts(page: Int! = 0, size: Int! = 20, status: CatalogStatus): ProductPage!
+  adminCollections(page: Int! = 0, size: Int! = 20): CollectionPage!
+  adminDrops(page: Int! = 0, size: Int! = 20): DropPage!
+}
+type CatalogSummary { products: String!, activeProducts: String!, archivedProducts: String!, collections: String!, drops: String! }
+type ProductPage { items: [AdminProduct!]!, totalItems: String!, totalPages: Int!, page: Int! }
+type CollectionPage { items: [AdminCollection!]!, totalItems: String!, totalPages: Int!, page: Int! }
+type DropPage { items: [AdminDrop!]!, totalItems: String!, totalPages: Int!, page: Int! }
+type AdminProduct {
+  id: ID!, slug: String!, name: String!, description: String!, price: String!, currency: String!, status: CatalogStatus!,
+  limitedEdition: Boolean!, editionSize: Int, collection: AdminCollection, drop: AdminDrop
+}
+type AdminCollection { id: ID!, slug: String!, name: String!, description: String, active: Boolean! }
+type AdminDrop { id: ID!, slug: String!, name: String!, productId: ID!, editionSize: Int!, perAccountLimit: Int!, opensAt: String!, closesAt: String!, status: String! }

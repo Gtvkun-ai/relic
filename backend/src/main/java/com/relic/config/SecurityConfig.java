@@ -44,6 +44,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/api/v1/health").permitAll()
+                        // GraphQL quản trị: chặn ngay tại HTTP, kể cả truy vấn introspection.
+                        .requestMatchers("/api/v1/admin/graphql", "/api/v1/admin/graphql/**").hasAnyRole("ADMIN", "MERCHANT")
                         .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn", "/api/v1/payments/vnpay/return").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
                                 "/api/v1/auth/google").permitAll()

@@ -1,6 +1,11 @@
 spring:
   application:
     name: relic-backend
+  graphql:
+    http:
+      path: /api/v1/admin/graphql
+    graphiql:
+      enabled: false
   profiles:
     # Local là profile mặc định để clone repo xong có thể demo catalog ngay.
     # Môi trường deploy phải truyền SPRING_PROFILES_ACTIVE rõ ràng.

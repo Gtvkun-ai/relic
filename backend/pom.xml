@@ -37,6 +37,11 @@
 	</dependencyManagement>
 
 	<dependencies>
+		<!-- V14: GraphQL đọc dữ liệu quản trị; REST vẫn xử lý giao dịch. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-graphql</artifactId>
+		</dependency>
 		<!-- V13: JasperReports 7 tách engine, PDF, font Unicode và trình biên dịch JDT. -->
 		<dependency>
 			<groupId>net.sf.jasperreports</groupId>

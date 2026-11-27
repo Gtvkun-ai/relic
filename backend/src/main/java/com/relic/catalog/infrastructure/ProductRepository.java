@@ -19,6 +19,14 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     @Query("select p from Product p where p.id = :id")
     Optional<Product> findLockedById(@Param("id") UUID id);
 
+    // Fetch collection cùng trang sản phẩm, không phát sinh N+1 khi map DTO.
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "collection")
+    @Query(value = "select p from Product p where (:status is null or p.status = :status)",
+            countQuery = "select count(p) from Product p where (:status is null or p.status = :status)")
+    Page<Product> adminPage(@Param("status") ProductStatus status, Pageable pageable);
+
+    long countByStatus(ProductStatus status);
+
     Optional<Product> findBySlugAndStatus(String slug, ProductStatus status);
 
     Optional<Product> findByIdAndStatus(UUID id, ProductStatus status);
