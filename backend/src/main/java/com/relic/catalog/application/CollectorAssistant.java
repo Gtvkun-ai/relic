@@ -1,6 +1,11 @@
 package com.relic.catalog.application;
 
 import com.relic.catalog.domain.ProductStatus;
+import com.relic.config.RemoteCallGuard;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.relic.catalog.infrastructure.ProductRepository;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
@@ -22,17 +27,29 @@ public class CollectorAssistant {
     private static final BigDecimal MAX_BUDGET = new BigDecimal("1000000000000");
     private final ProductRepository products;
     private final RestClient ai;
+    private final RemoteCallGuard guard;
+    // Constructor cũ giữ cho unit test không cần Spring context.
+    public CollectorAssistant(ProductRepository products, boolean enabled, String url, String token) {
+        this(products,enabled,url,token,RestClient.builder(),null);
+    }
+    @Autowired
     public CollectorAssistant(ProductRepository products,
                               @Value("${relic.ai.enabled:false}") boolean enabled,
                               @Value("${relic.ai.url:http://ai-service:8083}") String url,
-                              @Value("${relic.ai.token:}") String token) {
+                              @Value("${relic.ai.token:}") String token,
+                              ObjectProvider<RestClient.Builder> builders, ObjectProvider<MeterRegistry> meters) {
+        this(products,enabled,url,token,builders.getIfAvailable(RestClient::builder),meters.getIfAvailable());
+    }
+    private CollectorAssistant(ProductRepository products,
+                              boolean enabled, String url, String token, RestClient.Builder builder, MeterRegistry meters) {
         this.products = products;
+        guard = new RemoteCallGuard("ai",meters,e -> false,4,Duration.ofSeconds(30));
         if (enabled) {
             if (token.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32)
                 throw new IllegalArgumentException("RELIC_AI_TOKEN phải có ít nhất 32 byte");
             var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
             factory.setReadTimeout(Duration.ofSeconds(12));
-            ai = RestClient.builder().baseUrl(url).requestFactory(factory).defaultHeader("X-Relic-Service-Token",token).build();
+            ai = builder.baseUrl(url).requestFactory(factory).defaultHeader("X-Relic-Service-Token",token).build();
         } else ai = null;
     }
     public record Request(String preference, BigDecimal maxBudget, boolean limitedOnly) {}
@@ -56,10 +73,13 @@ public class CollectorAssistant {
         if (candidates.isEmpty()) return new Result("NO_MATCH",List.of());
         if (ai != null) {
             try {
-                Selection selection = ai.post().uri("/internal/v1/ai/rank").body(new RankRequest(input.preference().strip(), candidates))
-                        .retrieve().body(Selection.class);
-                return new Result("AI", verify(selection, candidates));
-            } catch (RestClientException | IllegalArgumentException ex) {
+                var ranked = guard.call(() -> {
+                    Selection selection = ai.post().uri("/internal/v1/ai/rank").body(new RankRequest(input.preference().strip(), candidates))
+                            .retrieve().body(Selection.class);
+                    return verify(selection, candidates);
+                });
+                return new Result("AI", ranked);
+            } catch (RestClientException | IllegalArgumentException | CallNotPermittedException | RemoteCallGuard.Rejected ex) {
                 // AI lỗi, quá tải hoặc trả ID không hợp lệ: chức năng lọc vẫn dùng được.
             }
         }

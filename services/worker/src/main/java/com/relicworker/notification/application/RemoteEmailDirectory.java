@@ -16,10 +16,10 @@ import org.springframework.web.client.HttpClientErrorException;
 @Profile("notification")
 public class RemoteEmailDirectory implements IdentityEmailDirectory {
     private final RestClient core;
-    public RemoteEmailDirectory(@Value("${RELIC_CORE_URL}") String url,ServiceToken token) {
+    public RemoteEmailDirectory(@Value("${RELIC_CORE_URL}") String url,ServiceToken token, RestClient.Builder builder) {
         var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
         factory.setReadTimeout(Duration.ofSeconds(3));
-        core=RestClient.builder().baseUrl(url).requestFactory(factory).defaultHeader(ServiceToken.HEADER,token.value()).build();
+        core=builder.baseUrl(url).requestFactory(factory).defaultHeader(ServiceToken.HEADER,token.value()).build();
     }
     public record Address(String email) {}
     public Optional<String> activeEmail(UUID id) {

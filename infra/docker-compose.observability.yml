@@ -1,0 +1,52 @@
+# V18: dùng kèm cả hai Compose V16. Không publish cổng Actuator ra host.
+x-observation: &observation
+  RELIC_MANAGEMENT_PORT: "9090"
+  RELIC_TRACE_EXPORT: "true"
+  RELIC_TRACE_ENDPOINT: http://jaeger:4318/v1/traces
+  RELIC_TRACE_SAMPLE_RATE: ${RELIC_TRACE_SAMPLE_RATE:-1.0}
+services:
+  backend:
+    environment:
+      <<: *observation
+      RELIC_MONITORING_OUTBOX_ENABLED: "true"
+  notification-service:
+    environment: *observation
+  analytics-service:
+    environment: *observation
+  ai-service:
+    environment: *observation
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observe]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RELIC_PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - relic-prometheus-data:/prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d", "--storage.tsdb.retention.size=1GB"]
+  grafana:
+    image: grafana/grafana:12.1.1
+    profiles: [observe]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RELIC_GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${RELIC_GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${RELIC_GRAFANA_PASSWORD:?Set RELIC_GRAFANA_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - relic-grafana-data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    profiles: [observe]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RELIC_JAEGER_PORT:-16686}:16686"
+volumes:
+  relic-prometheus-data:
+  relic-grafana-data:

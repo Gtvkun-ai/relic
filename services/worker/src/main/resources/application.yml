@@ -1,6 +1,8 @@
 server:
   port: ${PORT:8081}
 spring:
+  application:
+    name: relic-${RELIC_WORKER_ROLE:worker}
   flyway:
     locations: classpath:db/${RELIC_WORKER_ROLE}
     validate-migration-naming: true
@@ -52,3 +54,38 @@ relic:
   mail:
     enabled: ${RELIC_MAIL_ENABLED:false}
     from: ${RELIC_MAIL_FROM:no-reply@relic.local}
+
+# V18: cổng quản trị riêng, không publish qua Nginx/host. Mặc định tắt HTTP management.
+management:
+  server:
+    port: ${RELIC_MANAGEMENT_PORT:-1}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  tracing:
+    sampling:
+      probability: ${RELIC_TRACE_SAMPLE_RATE:0.1}
+    export:
+      otlp:
+        enabled: ${RELIC_TRACE_EXPORT:false}
+  logging:
+    export:
+      otlp:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${RELIC_TRACE_ENDPOINT:http://localhost:4318/v1/traces}

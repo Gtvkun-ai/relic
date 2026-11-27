@@ -37,6 +37,13 @@
 	</dependencyManagement>
 
 	<dependencies>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-restclient</artifactId></dependency>
+    <!-- V18: metrics và tracing theo chuẩn Spring Boot 4.1. -->
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId></dependency>
+    <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-registry-prometheus</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-opentelemetry</artifactId></dependency>
+    <dependency><groupId>io.github.resilience4j</groupId><artifactId>resilience4j-circuitbreaker</artifactId><version>2.3.0</version></dependency>
+
 		<!-- V15: Kafka xử lý luồng sự kiện phân tích, không thay RabbitMQ Notice. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

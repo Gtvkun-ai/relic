@@ -55,7 +55,7 @@ jobs:
   microservices:
     name: V16 Worker & Distributed Smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -78,6 +78,11 @@ jobs:
           V16_ADMIN_EMAIL: admin@relic.local
           V16_ADMIN_PASSWORD: admin-secret-2026
         run: python3 v16_smoke.py --local-only
+      - name: V18 monitoring and trace smoke
+        working-directory: infra
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.microservices.yml -f docker-compose.observability.yml --profile app --profile mail --profile distributed --profile observe up -d --build --wait
+          python3 v18_observability_smoke.py --local-only --fault
       - name: Diagnostics
         if: failure()
         working-directory: infra
@@ -85,7 +90,7 @@ jobs:
       - name: Cleanup isolated CI stack
         if: always()
         working-directory: infra
-        run: docker compose -f docker-compose.yml -f docker-compose.microservices.yml --profile app --profile mail --profile distributed down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.microservices.yml -f docker-compose.observability.yml --profile app --profile mail --profile distributed --profile observe down -v
 
   ai:
     name: V17 AI contracts & package (no provider key)

@@ -40,4 +40,17 @@ class InternalServiceClientTest {
             assertEquals(503,assertThrows(ResponseStatusException.class,()->c.get("/failure",Payload.class)).getStatusCode().value());
         } finally {server.stop(0);}
     }
+    @Test void circuitRejectsAfterFailuresButIgnoresNotFound() throws Exception {
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var hits=new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/missing",e->{e.sendResponseHeaders(404,-1);e.close();});
+        server.createContext("/failure",e->{hits.incrementAndGet();e.sendResponseHeaders(500,-1);e.close();});
+        server.start();
+        try {
+            var c=new InternalServiceClient("http://127.0.0.1:"+server.getAddress().getPort(),TOKEN);
+            for(int i=0;i<8;i++) assertEquals(404,assertThrows(ResponseStatusException.class,()->c.get("/missing",Payload.class)).getStatusCode().value());
+            for(int i=0;i<6;i++) assertEquals(503,assertThrows(ResponseStatusException.class,()->c.get("/failure",Payload.class)).getStatusCode().value());
+            assertEquals(5,hits.get(),"Request thứ 6 không được gọi sang service lỗi");
+        } finally {server.stop(0);}
+    }
 }

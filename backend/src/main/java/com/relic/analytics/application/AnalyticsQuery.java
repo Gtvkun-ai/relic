@@ -3,6 +3,9 @@ package com.relic.analytics.application;
 import com.relic.catalog.CatalogProducts;
 import com.relic.config.InternalServiceClient;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.web.client.RestClient;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,9 +33,10 @@ public class AnalyticsQuery {
     public AnalyticsQuery(JdbcTemplate jdbc, CatalogProducts catalog, @Value("${relic.analytics.enabled:false}") boolean enabled,
             @Value("${relic.services.split:false}") boolean split,
             @Value("${relic.services.analytics-url:}") String url,
-            @Value("${relic.services.analytics-token:}") String token) {
+            @Value("${relic.services.analytics-token:}") String token,
+            ObjectProvider<RestClient.Builder> builders, ObjectProvider<MeterRegistry> meters) {
         this.jdbc=jdbc; this.catalog=catalog; this.enabled=enabled;
-        this.remote=split ? new InternalServiceClient(url,token) : null;
+        this.remote=split ? new InternalServiceClient(url,token,builders.getIfAvailable(RestClient::builder),meters.getIfAvailable(),"analytics") : null;
     }
     public List<Ranked> ranking(Sort sort, int limit) {
         Instant to = Instant.now();

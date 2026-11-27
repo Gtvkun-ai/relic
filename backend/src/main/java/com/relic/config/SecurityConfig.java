@@ -34,7 +34,8 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            JwtAuthenticationConverter jwtAuthenticationConverter
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            @Value("${RELIC_MANAGEMENT_PORT:-1}") int managementPort
     ) throws Exception {
         http
                 // V3 dùng Bearer token stateless, không dùng cookie authentication -> CSRF không áp dụng cho API này.
@@ -43,6 +44,12 @@ public class SecurityConfig {
                 })
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
+                        // V18: chỉ Prometheus/health trên cổng quản trị nội bộ, không mở qua API port.
+                        .requestMatchers(request -> managementPort > 0 && request.getLocalPort()==managementPort
+                                && "GET".equals(request.getMethod())
+                                && (request.getRequestURI().equals("/actuator/prometheus") || request.getRequestURI().equals("/actuator/health")
+                                || request.getRequestURI().startsWith("/actuator/health/"))).permitAll()
+                        .requestMatchers("/actuator", "/actuator/**").denyAll()
                         .requestMatchers("/api/v1/health").permitAll()
                         // V16: endpoint nội bộ xác thực service token ngay tại controller.
                         .requestMatchers(HttpMethod.GET, "/internal/v1/notification/email/*").permitAll()

@@ -1,0 +1,27 @@
+groups:
+  - name: relic
+    rules:
+      - alert: RelicServiceDown
+        expr: up{job="relic-required"} == 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.component }} không trả metrics trong 1 phút"
+      - alert: RelicCircuitOpen
+        expr: relic_remote_circuit_state == 1
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "Circuit {{ $labels.service }} đang mở"
+      - alert: RelicOutboxDelayed
+        expr: relic_outbox_oldest_seconds > 120
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "Outbox {{ $labels.stream }} tồn đọng quá 120 giây"
+      - alert: RelicHttpErrors
+        expr: (sum by (component) (rate(http_server_requests_seconds_count{status=~"5.."}[5m])) / clamp_min(sum by (component) (rate(http_server_requests_seconds_count[5m])), 0.001)) > 0.05 and on(component) sum by(component) (increase(http_server_requests_seconds_count[5m])) >= 20
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Tỷ lệ HTTP 5xx > 5% ({{ $labels.component }})"

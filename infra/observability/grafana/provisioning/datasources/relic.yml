@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: RELIC Prometheus
+    uid: relic-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+  - name: RELIC Jaeger
+    uid: relic-jaeger
+    type: jaeger
+    access: proxy
+    url: http://jaeger:16686
+    editable: false

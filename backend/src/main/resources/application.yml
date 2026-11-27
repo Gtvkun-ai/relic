@@ -203,3 +203,38 @@ relic:
       # Prefix version hóa toàn bộ keyspace V8. Nếu format serializer/key thay đổi, có thể chuyển prefix
       # hoặc cache name version mới và để key cũ tự expire, không cần migration dữ liệu cache.
       key-prefix: "${RELIC_CATALOG_CACHE_KEY_PREFIX:relic:v8:}"
+
+# V18: cổng quản trị riêng, không publish qua Nginx/host. Mặc định tắt HTTP management.
+management:
+  server:
+    port: ${RELIC_MANAGEMENT_PORT:-1}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  tracing:
+    sampling:
+      probability: ${RELIC_TRACE_SAMPLE_RATE:0.1}
+    export:
+      otlp:
+        enabled: ${RELIC_TRACE_EXPORT:false}
+  logging:
+    export:
+      otlp:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${RELIC_TRACE_ENDPOINT:http://localhost:4318/v1/traces}

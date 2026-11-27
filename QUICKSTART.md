@@ -136,3 +136,8 @@ npm run build
 
 ## V17 — Collector Assistant (tùy chọn)
 Xem `RELIC_V17_HUONG_DAN.md`. Sau V16 cutover luôn dùng cả hai Compose file; thêm profile `ai` khi đã có OpenAI API key và service token riêng. Mặc định AI tắt, chức năng lọc Catalog vẫn hoạt động. Không reset database.
+
+## V18 — Monitoring (tùy chọn)
+
+Đọc `RELIC_V18_HUONG_DAN.md` trước khi chạy overlay `infra/docker-compose.observability.yml`.
+Sau cutover V16 luôn giữ hai file Compose gốc; V18 thêm file thứ ba. Không reset volume.

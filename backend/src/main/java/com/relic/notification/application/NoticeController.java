@@ -3,6 +3,9 @@ package com.relic.notification.application;
 import com.relic.identity.IdentityContext;
 import com.relic.config.InternalServiceClient;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.web.client.RestClient;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,9 +26,10 @@ public class NoticeController {
     public NoticeController(JdbcTemplate jdbc, IdentityContext identity,
             @Value("${relic.services.split:false}") boolean split,
             @Value("${relic.services.notification-url:}") String url,
-            @Value("${relic.services.notification-token:}") String token) {
+            @Value("${relic.services.notification-token:}") String token,
+            ObjectProvider<RestClient.Builder> builders, ObjectProvider<MeterRegistry> meters) {
         this.jdbc = jdbc; this.identity = identity;
-        this.remote = split ? new InternalServiceClient(url,token) : null;
+        this.remote = split ? new InternalServiceClient(url,token,builders.getIfAvailable(RestClient::builder),meters.getIfAvailable(),"notification") : null;
     }
     public record View(UUID id, UUID orderId, String type, Instant occurredAt, boolean read) {}
     public record Unread(long unread) {}
