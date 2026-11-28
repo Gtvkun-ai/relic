@@ -16,7 +16,7 @@
 
 	<properties>
 		<java.version>21</java.version>
-		<jasperreports.version>7.0.6</jasperreports.version>
+		<jasperreports.version>7.1.1</jasperreports.version>
 		<spring-modulith.version>2.1.1</spring-modulith.version>
 	</properties>
 
