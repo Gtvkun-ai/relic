@@ -100,6 +100,25 @@ class VnpayPaymentServiceTest {
         verifyNoInteractions(repository, ordering);
     }
 
+    @Test void ambiguousIpnNeverReleasesStock() {
+        var payment=pending(); when(repository.findLockedByTxnRef(reference)).thenReturn(Optional.of(payment));
+        for (String status : java.util.List.of("01","04","07"))
+            assertThat(service.processIpn(callback(12500,"24",status)).RspCode()).isEqualTo("99");
+        assertThat(payment.getStatus()).isEqualTo(VnpayPayment.Status.PENDING); verifyNoInteractions(ordering);
+    }
+    @Test void reconciledAndIpnShareOneSettlement() {
+        var payment=pending(); when(repository.findLockedByTxnRef(reference)).thenReturn(Optional.of(payment));
+        assertThat(service.settleReconciled(reference,125,true,"12345678")).isTrue();
+        assertThat(service.processIpn(callback(12500,"00","00")).RspCode()).isEqualTo("02");
+        verify(ordering,times(1)).settleOnlinePayment(orderId,true);
+    }
+    @Test void invalidPayHostIsRejectedBeforeOrderMutation() {
+        service = new VnpayPaymentService(repository,ordering,identity,signer,MERCHANT,SECRET,
+                "https://untrusted.invalid/paymentv2/vpcpay.html","http://localhost/return","http://localhost/");
+        assertThat(service.configured()).isFalse();
+        assertThatThrownBy(() -> service.start(orderId,"127.0.0.1")).isInstanceOf(PaymentException.class);
+        verifyNoInteractions(repository,ordering);
+    }
     @Test void requiresCredentialsBeforeReservingOrder() {
         service = new VnpayPaymentService(repository, ordering, identity, signer,
                 "", "", "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html", "http://localhost/return", "http://localhost/");

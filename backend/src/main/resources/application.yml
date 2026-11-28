@@ -176,7 +176,7 @@ relic:
     # Không có admin mặc định. Muốn demo RBAC local thì truyền cả hai env này.
     bootstrap-admin-email: ${RELIC_BOOTSTRAP_ADMIN_EMAIL:}
     bootstrap-admin-password: ${RELIC_BOOTSTRAP_ADMIN_PASSWORD:}
-    # Public OAuth Web Client ID, must match frontend VITE_GOOGLE_CLIENT_ID.
+    # Public OAuth Web Client ID; V20 frontend đọc runtime từ /api/v1/auth/config.
     # Empty disables Google sign-in until configured in Google Cloud Console.
     google:
       client-id: ${GOOGLE_CLIENT_ID:}
@@ -187,6 +187,8 @@ relic:
     expiry-check-delay-ms: ${RELIC_RESERVATION_EXPIRY_INTERVAL_MS:60000}
   payment:
     vnpay:
+      reconcile-enabled: ${VNPAY_RECONCILE_ENABLED:false}
+      query-ip: ${VNPAY_QUERY_IP:127.0.0.1}
       tmn-code: ${VNPAY_TMN_CODE:}
       hash-secret: ${VNPAY_HASH_SECRET:}
       pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { fetchCatalog, type CatalogProduct, type CatalogCollection } from './api-catalog'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { fetchCatalog, type CatalogProduct, type CatalogCollection, type CatalogPage } from './api-catalog'
 import { protectedApi, type CartView, type OrderView, type PaymentStart, type PaymentStatus } from './api-payment'
 import GoogleLoginButton from './GoogleLoginButton'
 import { NoticeLink, NoticePanel, CertificatePanel, AdminDropPanel } from './LimitedEditionPanels'
@@ -7,13 +7,12 @@ import { AdminCatalogGraphqlPanel } from './AdminCatalogGraphqlPanel'
 import { AdminReportsPanel } from './AdminReportsPanel'
 import { AdminAnalyticsPanel, TrendingPanel, useProductView } from './AnalyticsPanels'
 import { CollectorAssistantPanel } from './CollectorAssistantPanel'
-import { clearSession, postAuth, readSession, saveSession, type AccountView, type AuthResult } from './auth'
+import { clearSession, postAuth, readSession, saveSession, sessionExpiresAt, SESSION_EXPIRED, type AccountView, type AuthResult } from './auth'
 import hero from './assets/hero.png'
 import './App.css'
 import './payment.css'
 
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
-const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ''
 const money = (n: number, currency = 'VND') => new Intl.NumberFormat('vi-VN', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n)
 const navigate = (path: string) => { window.location.hash = '#/' + path.replace(/^\/+/, '') }
 function getPage() { const hash = window.location.hash.replace(/^#\/?/, ''); return hash || 'home' }
@@ -25,7 +24,7 @@ const paymentStatusMeta = (status?: string) => {
     case 'FAILED':
       return { tone: 'failure', icon: '!', label: 'Thanh toán chưa hoàn tất', description: 'Giao dịch chưa được xác nhận. Bạn có thể kiểm tra lại hoặc quay về đơn hàng.' }
     default:
-      return { tone: 'pending', icon: '…', label: 'Đang chờ thanh toán', description: 'Chúng tôi đang chờ VNPay gửi xác nhận IPN cho giao dịch này.' }
+      return { tone: 'pending', icon: '…', label: 'Đang chờ thanh toán', description: 'Hệ thống đang chờ IPN hoặc kết quả đối soát từ VNPay. Không thực hiện thanh toán lại khi chưa biết kết quả.' }
   }
 }
 
@@ -41,9 +40,37 @@ async function publicJson<T>(path: string): Promise<T> {
   return await response.json() as T
 }
 
+// Remount toàn bộ phần dữ liệu riêng tư khi JWT thay đổi; request cũ không thể ghi vào UI tài khoản mới.
 function App() {
-  const [page, setPage] = useState(getPage)
   const [auth, setAuth] = useState<AuthResult | null>(readSession)
+  const [expired, setExpired] = useState(false)
+  useEffect(() => {
+    if (!auth) return
+    const expire = () => {
+      if (!sessionExpiresAt(auth)) return
+      clearSession(); setAuth(null); setExpired(true); navigate('login')
+    }
+    const onExpired = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === auth.accessToken) expire()
+    }
+    const check = () => { const deadline = sessionExpiresAt(auth); if (deadline > 0 && Date.now() >= deadline) expire() }
+    const timer = window.setTimeout(check, Math.max(0, sessionExpiresAt(auth) - Date.now()))
+    window.addEventListener(SESSION_EXPIRED, onExpired)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => { window.clearTimeout(timer); window.removeEventListener(SESSION_EXPIRED, onExpired); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check) }
+  }, [auth])
+  return <RelicApp key={auth?.accessToken ?? 'guest'} auth={auth} setAuth={next => { setExpired(false); setAuth(next) }} expired={expired}/>
+}
+function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth: (value: AuthResult | null) => void; expired: boolean }) {
+  const [page, setPage] = useState(getPage)
+  const [googleClientId, setGoogleClientId] = useState('')
+  const [googleConfigError, setGoogleConfigError] = useState(false)
+  useEffect(() => {
+    let live = true
+    void publicJson<{ googleClientId: string }>('auth/config').then(r => { if (live) setGoogleClientId(r.googleClientId) }).catch(() => { if (live) setGoogleConfigError(true) })
+    return () => { live = false }
+  }, [])
   const [products, setProducts] = useState<CatalogProduct[]>([])
   const [collections, setCollections] = useState<CatalogCollection[]>([])
   const [drops, setDrops] = useState<Drop[]>([])
@@ -51,10 +78,34 @@ function App() {
   const [cart, setCart] = useState<CartView | null>(null)
   const [orders, setOrders] = useState<DetailedOrder[]>([])
   const [payment, setPayment] = useState<PaymentStatus | null>(null)
-  const [orderId, setOrderId] = useState(() => sessionStorage.getItem('relic-order') || '')
+  const orderKey = `relic-order:${auth?.account.id ?? 'guest'}`
+  const [orderId, setOrderId] = useState(() => { try { return sessionStorage.getItem(orderKey) || '' } catch { return '' } })
+  const [returnRef, setReturnRef] = useState(() => new URLSearchParams(window.location.search).get('txnRef') || '')
+  const [returnError, setReturnError] = useState('')
+  const [paymentConfigured, setPaymentConfigured] = useState<boolean | null>(null)
+  const [stockFresh, setStockFresh] = useState(false)
+  const [stockUpdated, setStockUpdated] = useState<number | null>(null)
+  const stockSequence = useRef(0)
   const [users, setUsers] = useState<AccountView[]>([])
   const [adminProducts, setAdminProducts] = useState<AdminProduct[]>([])
   const [search, setSearch] = useState('')
+  const [catalogPage, setCatalogPage] = useState(0)
+  const [catalogRevision, setCatalogRevision] = useState(0)
+  const [catalogResult, setCatalogResult] = useState<{key: string; data: CatalogPage | null; error: boolean} | null>(null)
+  const catalogRoute = page === 'catalog' || page.startsWith('collection/')
+  const collectionSlug = page.startsWith('collection/') ? page.slice(11) : undefined
+  const catalogKey = JSON.stringify([page, search, catalogPage, catalogRevision])
+  const displayedCatalog = catalogRoute && catalogResult?.key === catalogKey ? catalogResult : null
+  useEffect(() => {
+    if (!catalogRoute) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void fetchCatalog(base, {page: catalogPage, q: search, collection: collectionSlug, signal: controller.signal})
+        .then(data => { if (!controller.signal.aborted) setCatalogResult({key: catalogKey, data, error: false}) })
+        .catch(() => { if (!controller.signal.aborted) setCatalogResult({key: catalogKey, data: null, error: true}) })
+    }, 250)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [catalogRoute, catalogKey, catalogPage, search, collectionSlug])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [formName, setFormName] = useState('')
@@ -71,7 +122,7 @@ function App() {
   const paymentReturn = useMemo(() => new URLSearchParams(window.location.search).get('vnpayReturn'), [])
 
   useEffect(() => {
-    const listener = () => setPage(getPage())
+    const listener = () => { setPage(getPage()); setCatalogPage(0); setSearch('') }
     addEventListener('hashchange', listener)
     return () => removeEventListener('hashchange', listener)
   }, [])
@@ -81,9 +132,9 @@ function App() {
     const viewedOrderId = page.slice(6)
     if (viewedOrderId && viewedOrderId !== orderId) {
       setOrderId(viewedOrderId)
-      sessionStorage.setItem('relic-order', viewedOrderId)
+      sessionStorage.setItem(orderKey, viewedOrderId)
     }
-  }, [page, orderId])
+  }, [page, orderId, orderKey])
 
   const reloadCatalog = useCallback(async () => {
     const data = await fetchCatalog(base)
@@ -92,11 +143,7 @@ function App() {
     const dropList = await publicJson<Drop[]>('drops').catch(() => [])
     setDrops(dropList)
     setCollections(list)
-    const stockValues = await Promise.all(data.items.map(async p => {
-      try { return [p.id, await publicJson<Stock>(`inventory/${p.id}`)] as const }
-      catch { return null }
-    }))
-    setStocks(Object.fromEntries(stockValues.filter((v): v is NonNullable<typeof v> => v !== null)))
+    // Tồn kho được cập nhật độc lập bằng batch endpoint, không gọi 48 request.
   }, [])
 
   useEffect(() => {
@@ -121,24 +168,51 @@ function App() {
     if (role(auth, 'ADMIN') || role(auth, 'MERCHANT')) {
       void protectedApi<AdminProduct[]>(base, 'admin/products', auth).then(setAdminProducts).catch(() => {})
     }
-    if (orderId) void protectedApi<PaymentStatus>(base, `payments/orders/${orderId}`, auth).then(setPayment).catch(() => {})
-  }, [auth, reloadPrivate, orderId])
+    let live = true
+    if (orderId && !returnRef) void protectedApi<PaymentStatus>(base, `payments/orders/${orderId}`, auth).then(r => { if (live) setPayment(r) }).catch(() => {})
+    return () => { live = false }
+  }, [auth, reloadPrivate, orderId, returnRef])
 
   useEffect(() => {
-    if (page !== 'payment' || !orderId || !auth) return
-    if (payment?.status === 'SUCCEEDED' || payment?.status === 'FAILED') return
+    if (!auth || page !== 'checkout') return
+    let live = true
+    void protectedApi<{ configured: boolean }>(base, 'payments/vnpay/configured', auth).then(r => { if (live) setPaymentConfigured(r.configured) }).catch(() => { if (live) setPaymentConfigured(null) })
+    return () => { live = false }
+  }, [auth, page])
+
+  // Không tin mã đơn lưu ở tab trước; backend xác minh txnRef thuộc tài khoản hiện tại.
+  useEffect(() => {
+    if (!auth || !returnRef || page !== 'payment') return
+    let live = true
+    void protectedApi<PaymentStatus>(base, `payments/references/${encodeURIComponent(returnRef)}`, auth).then(r => {
+      if (!live) return
+      setPayment(r); setOrderId(r.orderId); sessionStorage.setItem(orderKey, r.orderId); setReturnRef(''); setReturnError('')
+      const url = new URL(window.location.href)
+      for (const key of ['vnpayReturn','txnRef','code']) url.searchParams.delete(key)
+      history.replaceState(null, '', url)
+    }).catch(() => { if (live) setReturnError('Không tìm thấy giao dịch của tài khoản này hoặc kết nối lỗi. Kiểm tra lại trong Đơn hàng.') })
+    return () => { live = false }
+  }, [auth, returnRef, page, orderKey])
+
+  useEffect(() => {
+    if (page !== 'payment' || !orderId || !auth || returnRef) return
+    if (payment?.orderId === orderId && (payment.status === 'SUCCEEDED' || payment.status === 'FAILED')) return
+    let live = true; let inFlight = false
     const timer = setInterval(() => {
+      if (inFlight || document.hidden) return
+      inFlight = true
       void protectedApi<PaymentStatus>(base, `payments/orders/${orderId}`, auth)
         .then(res => {
+          if (!live) return
           setPayment(res)
           if (res.status === 'SUCCEEDED' || res.status === 'FAILED') {
             void reloadPrivate(auth)
           }
         })
-        .catch(() => {})
+        .catch(() => {}).finally(() => { inFlight = false })
     }, 3000)
-    return () => clearInterval(timer)
-  }, [page, orderId, auth, payment?.status, reloadPrivate])
+    return () => { live = false; clearInterval(timer) }
+  }, [page, orderId, auth, payment?.status, payment?.orderId, reloadPrivate, returnRef])
 
   const run = async (action: () => Promise<void>) => {
     setError(''); setMessage(''); setBusy(true)
@@ -154,10 +228,10 @@ function App() {
       } else {
         const result = await postAuth<AuthResult>(base, 'google', { idToken })
         saveSession(result); setAuth(result); setMessage('Đăng nhập Google thành công.')
-        navigate('account')
+        navigate(returnRef ? 'payment' : 'account')
       }
     })
-  }, [auth])
+  }, [auth, returnRef, setAuth])
 
   const passwordAuth = (mode: 'login' | 'register', event: FormEvent) => {
     event.preventDefault()
@@ -165,7 +239,7 @@ function App() {
       const result = await postAuth<AuthResult>(base, mode, { email, password })
       saveSession(result); setAuth(result); setPassword('')
       setMessage('Đăng nhập RELIC thành công.')
-      navigate('account')
+      navigate(returnRef ? 'payment' : 'account')
     })
   }
 
@@ -189,8 +263,8 @@ function App() {
   const checkout = () => void withAuth(async current => {
     try {
       const order = await protectedApi<OrderView>(base, 'orders/checkout', current, 'POST')
-      setOrderId(order.orderId); sessionStorage.setItem('relic-order', order.orderId)
-      await reloadPrivate(current); navigate('checkout')
+      setReturnRef(''); setOrderId(order.orderId); sessionStorage.setItem(orderKey, order.orderId)
+      setPayment(null); await reloadPrivate(current); navigate('checkout')
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       if (msg.includes('ORDER_PRICE_CHANGED')) {
@@ -205,7 +279,7 @@ function App() {
         return
       }
       throw e
-    }
+    } finally { window.dispatchEvent(new Event('relic-stock-refresh')) }
   })
   const beginPayment = (targetOrderId = orderId) => void withAuth(async current => {
     if (!targetOrderId) throw new Error('Chưa có đơn hàng để thanh toán')
@@ -214,7 +288,7 @@ function App() {
       result = await protectedApi<PaymentStart>(base, `payments/vnpay/orders/${targetOrderId}`, current, 'POST')
     } catch (error) {
       if (error instanceof Error && error.message.includes('VNPAY_TMN_CODE')) {
-        throw new Error('VNPay Sandbox chưa được cấu hình. Hãy thiết lập VNPAY_TMN_CODE và VNPAY_HASH_SECRET cho backend.')
+        throw new Error('VNPay Sandbox chưa được cấu hình đúng. Kiểm tra Merchant Code, Hash Secret và Return URL ở backend.')
       }
       throw error
     }
@@ -224,7 +298,8 @@ function App() {
     window.location.assign(result.paymentUrl)
   })
   const refreshPayment = () => void withAuth(async current => {
-    if (orderId) setPayment(await protectedApi<PaymentStatus>(base, `payments/orders/${orderId}`, current))
+    if (returnRef) { const r = await protectedApi<PaymentStatus>(base, `payments/references/${encodeURIComponent(returnRef)}`, current); setPayment(r); setOrderId(r.orderId); setReturnRef(''); setReturnError(''); sessionStorage.setItem(orderKey, r.orderId); const url = new URL(window.location.href); for (const key of ['vnpayReturn','txnRef','code']) url.searchParams.delete(key); history.replaceState(null,'',url) }
+    else if (orderId) setPayment(await protectedApi<PaymentStatus>(base, `payments/orders/${orderId}`, current))
     await reloadPrivate(current); setMessage('Đã cập nhật trạng thái thanh toán.')
   })
   const copyOrderId = async () => {
@@ -239,11 +314,11 @@ function App() {
   }
   const cancelOrder = (id: string) => void withAuth(async current => {
     await protectedApi(base, `orders/${id}/cancel`, current, 'POST')
-    await reloadPrivate(current); setMessage('Đơn hàng đã được hủy.')
+    await reloadPrivate(current); window.dispatchEvent(new Event('relic-stock-refresh')); setMessage('Đơn hàng đã được hủy.')
   })
   const continueCheckout = (id: string) => {
-    setOrderId(id)
-    sessionStorage.setItem('relic-order', id)
+    setReturnRef(''); setPayment(null); setOrderId(id)
+    sessionStorage.setItem(orderKey, id)
     navigate('checkout')
   }
   const grantMerchant = (id: string) => void withAuth(async current => {
@@ -270,33 +345,66 @@ function App() {
   }
   const initStock = (id: string, editionSize: number) => void withAuth(async current => {
     await protectedApi(base, `admin/inventory/${id}/initialize`, current, 'POST', { onHand: editionSize })
-    setMessage('Đã khởi tạo tồn kho bản giới hạn.'); await reloadCatalog()
+    setMessage('Đã khởi tạo tồn kho bản giới hạn.'); await reloadCatalog(); window.dispatchEvent(new Event('relic-stock-refresh'))
   })
   const archiveProduct = (id: string) => void withAuth(async current => {
     await protectedApi(base, `admin/products/${id}`, current, 'DELETE')
     await refreshAdminData(current); await reloadCatalog()
   })
-  const visible = useMemo(() => products.filter(p => `${p.name} ${p.description}`.toLowerCase().includes(search.toLowerCase())), [products, search])
+  const visible = displayedCatalog?.data?.items ?? []
   const detailSlug = page.startsWith('product/') ? page.slice(8) : ''
   const listedProduct = detailSlug ? products.find(p => p.slug === detailSlug) : undefined
-  const [remoteDetail, setRemoteDetail] = useState<{ slug: string; product: CatalogProduct | null; stock?: Stock } | null>(null)
+  const [remoteDetail, setRemoteDetail] = useState<{ slug: string; product: CatalogProduct | null } | null>(null)
   // Trending có thể chứa sản phẩm ngoài 48 item đầu; đọc trực tiếp theo slug thay vì hiện trang trắng.
   useEffect(() => {
     if (!detailSlug || listedProduct) return
     let cancelled = false
-    void publicJson<CatalogProduct>(`products/${encodeURIComponent(detailSlug)}`).then(async product => {
-      const stock = await publicJson<Stock>(`inventory/${product.id}`).catch(() => undefined)
-      if (!cancelled) setRemoteDetail({ slug: detailSlug, product, stock })
+    void publicJson<CatalogProduct>(`products/${encodeURIComponent(detailSlug)}`).then(product => {
+      if (!cancelled) setRemoteDetail({ slug: detailSlug, product })
     }).catch(() => { if (!cancelled) setRemoteDetail({ slug: detailSlug, product: null }) })
     return () => { cancelled = true }
   }, [detailSlug, listedProduct])
   const detail = remoteDetail?.slug === detailSlug ? remoteDetail : null
   const activeProduct = listedProduct ?? detail?.product
-  const activeStock = activeProduct ? stocks[activeProduct.id] ?? detail?.stock : undefined
+  const activeProductId = activeProduct?.id
+  // Poll một batch mỗi 5 giây khi tab hiển thị. Cập nhật ngay khi focus/checkout/cancel.
+  const stockIds = useMemo(() => [...new Set([...(catalogRoute ? (displayedCatalog?.data?.items ?? []) : products).map(p => p.id), ...(page === 'admin/inventory' ? adminProducts.map(p => p.id) : []), ...(activeProductId ? [activeProductId] : [])])].sort().join(','), [products, adminProducts, activeProductId, page, catalogRoute, displayedCatalog])
+  useEffect(() => {
+    if (!stockIds) return
+    setStockFresh(false)
+    let live = true
+    let busy = false
+    let again = false
+    let controller: AbortController | undefined
+    const refresh = async () => {
+      if (document.hidden) return
+      if (busy) { again = true; return }
+      busy = true; controller = new AbortController()
+      const generation = ++stockSequence.current
+      try {
+        const ids = stockIds.split(','); const batches: string[][] = []
+        for (let i=0;i<ids.length;i+=50) batches.push(ids.slice(i,i+50))
+        const rows = (await Promise.all(batches.map(async batch => {
+          const response = await fetch(`${base}/api/v1/inventory/batch?${new URLSearchParams(batch.map(id => ['ids',id]))}`, { cache: 'no-store', signal: AbortSignal.any([controller!.signal, AbortSignal.timeout(5000)]) })
+          if (!response.ok) throw new Error(`Stock HTTP ${response.status}`)
+          return await response.json() as Stock[]
+        }))).flat()
+        if (live && generation === stockSequence.current) { setStocks(Object.fromEntries(rows.map(row => [row.productId,row]))); setStockFresh(true); setStockUpdated(Date.now()) }
+      } catch { if (live) setStockFresh(false) }
+      finally { busy = false; if (live && again) { again = false; void refresh() } }
+    }
+    void refresh()
+    const trigger = () => { void refresh() }
+    const timer = window.setInterval(trigger, 5000)
+    window.addEventListener('focus', trigger); window.addEventListener('relic-stock-refresh', trigger); document.addEventListener('visibilitychange', trigger)
+    return () => { live = false; controller?.abort(); window.clearInterval(timer); window.removeEventListener('focus', trigger); window.removeEventListener('relic-stock-refresh', trigger); document.removeEventListener('visibilitychange', trigger) }
+  }, [stockIds])
+  const activeStock = activeProduct ? stocks[activeProduct.id] : undefined
   useProductView(activeProduct?.id, auth)
   const orderDetail = page.startsWith('order/') ? orders.find(o => o.orderId === page.slice(6)) : null
   const checkoutOrder = orders.find(o => o.orderId === orderId)
-  const paymentMeta = paymentStatusMeta(payment?.status)
+  const currentPayment = !returnRef && payment?.orderId === orderId ? payment : null
+  const paymentMeta = paymentStatusMeta(currentPayment?.status)
   const admin = role(auth, 'ADMIN'); const merchant = admin || role(auth, 'MERCHANT')
   const card = (p: CatalogProduct, index: number) => {
     const stock = stocks[p.id]
@@ -309,10 +417,10 @@ function App() {
       <h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3>
       <p>{p.description}</p>
       <div className="product-purchase"><strong>{money(p.price, p.currency)}</strong>
-        <button disabled={busy || (stock ? stock.available <= 0 : true)} onClick={() => addToCart(p)}>
-          {!stock ? 'CHƯA MỞ BÁN' : stock.available <= 0 ? 'SOLD OUT' : 'THÊM VÀO GIỎ ↗'}
+        <button disabled={busy || !stockFresh || (stock ? stock.available <= 0 : true)} onClick={() => addToCart(p)}>
+          {!stockFresh ? 'ĐANG KIỂM TRA KHO' : !stock ? 'CHƯA MỞ BÁN' : stock.available <= 0 ? 'SOLD OUT' : 'THÊM VÀO GIỎ ↗'}
         </button>
-      </div><small>{stock ? `Còn ${stock.available}/${p.editionSize ?? stock.onHand} bản` : 'Chưa có tồn kho'}</small>
+      </div><small>{!stockFresh ? 'Chưa xác minh tồn kho' : stock ? `Còn ${stock.available}/${p.editionSize ?? stock.onHand} bản` : 'Chưa có tồn kho'}</small>
     </article>
   }
   const empty = (text: string) => <div className="empty"><span>✧</span><p>{text}</p><a href="#/catalog">KHÁM PHÁ SẢN PHẨM ↗</a></div>
@@ -326,6 +434,9 @@ function App() {
       <div className="header-actions">{auth && role(auth, 'CUSTOMER') && <NoticeLink key={auth.account.id} auth={auth}/>}<a href="#/orders">Đơn hàng</a><a href="#/cart">Giỏ hàng <b>{cart?.totalQuantity ?? 0}</b></a><a href="#/account">{auth ? 'Tài khoản' : 'Đăng nhập'}</a></div>
     </header>
     <main className="main-content">
+      {expired && !auth && <div role="status" className="flash failure">Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.</div>}
+      {googleConfigError && (page === 'login' || page === 'register' || page === 'account') && <p role="status">Chưa tải được cấu hình Google. Có thể đăng nhập bằng mật khẩu hoặc làm mới trang.</p>}
+      {['home','catalog','admin/inventory'].includes(page) || page.startsWith('product/') || page.startsWith('collection/') ? <div className="stock-status" role="status">{stockFresh && stockUpdated ? `Tồn kho cập nhật lúc ${new Date(stockUpdated).toLocaleTimeString('vi-VN')} (tự làm mới mỗi 5 giây)` : 'Đang kiểm tra tồn kho / kết nối tạm gián đoạn.'} <button className="text-btn" onClick={() => window.dispatchEvent(new Event('relic-stock-refresh'))}>Làm mới ↻</button></div> : null}
       {message && <div role="status" className="flash success">{message}<button onClick={() => setMessage('')}>×</button></div>}
       {error && <div role="alert" className="flash failure">{error}<button onClick={() => setError('')}>×</button></div>}
       {page === 'home' && <>
@@ -336,12 +447,14 @@ function App() {
         <CollectorAssistantPanel key={auth?.account.id ?? 'guest'} auth={auth}/>
         <section className="editorial"><span className="oversized-mark">✳</span><div><p className="eyebrow">THE RELIC PHILOSOPHY</p><h2>Một bộ sưu tập.<br/>Một số lượng hữu hạn.<br/><em>Một câu chuyện.</em></h2><p>RELIC hướng đến trải nghiệm sở hữu có giá trị lâu dài thay vì mua sắm đại trà. Chúng tôi công khai số lượng phát hành và số hàng còn có thể đặt mua.</p><a href="#/drops">TÌM HIỂU LIMITED EDITIONS ↗</a></div></section>
       </>}
-      {page === 'catalog' && <section className="section">{heading('THE EDITION SHOP', 'Khám phá vật phẩm.', 'Các bản phát hành giới hạn của RELIC.')}<div className="catalog-toolbar"><input aria-label="Tìm sản phẩm" placeholder="Tìm tên, câu chuyện sản phẩm..." value={search} onChange={e => setSearch(e.target.value)}/><span>{visible.length} VẬT PHẨM</span></div><div className="product-grid">{visible.map(card)}</div>{!visible.length && empty('Không tìm thấy vật phẩm phù hợp.')}</section>}
+      {catalogRoute && <section className="section">{page === 'catalog' ? heading('THE EDITION SHOP', 'Khám phá vật phẩm.', 'Các bản phát hành giới hạn của RELIC.') : heading('CURATED COLLECTION', collections.find(c => c.slug === collectionSlug)?.name || 'Bộ sưu tập')}
+        <div className="catalog-toolbar"><input aria-label="Tìm sản phẩm" placeholder="Tìm tên, câu chuyện sản phẩm..." value={search} maxLength={100} onChange={e => {setSearch(e.target.value);setCatalogPage(0)}}/><span>{displayedCatalog?.data?.totalItems ?? '—'} VẬT PHẨM</span></div>
+        {!displayedCatalog ? <p role="status">Đang tải sản phẩm…</p> : displayedCatalog.error ? <p role="alert">Không tải được Catalog. <button className="text-btn" onClick={() => setCatalogRevision(r=>r+1)}>Thử lại ↻</button></p> : <><div className="product-grid">{visible.map(card)}</div>{!visible.length && empty('Không tìm thấy vật phẩm phù hợp.')}<div className="admin-actions"><button className="secondary-btn" disabled={catalogPage===0} onClick={()=>setCatalogPage(p=>p-1)}>← Trước</button><span>Trang {displayedCatalog.data?.totalPages ? catalogPage+1 : 0}/{displayedCatalog.data?.totalPages ?? 0}</span><button className="secondary-btn" disabled={displayedCatalog.data?.last !== false} onClick={()=>setCatalogPage(p=>p+1)}>Sau →</button></div></>}
+      </section>}
       {page === 'collections' && <section className="section">{heading('THE RELIC ARCHIVES', 'Những bộ sưu tập.', 'Mỗi chủ đề là một kho lưu trữ ký ức.')}{collections.map((c, i) => <a className={`collection-banner collection-${i % 3}`} href={`#/collection/${c.slug}`} key={c.slug}><span>COLLECTION / 0{i + 1}</span><h2>{c.name}</h2><p>{c.description}</p><strong>KHÁM PHÁ ↗</strong></a>)}</section>}
-      {page.startsWith('collection/') && <section className="section">{heading('CURATED COLLECTION', collections.find(c => c.slug === page.slice(11))?.name || 'Bộ sưu tập')}<div className="product-grid">{products.filter(p => p.collection?.slug === page.slice(11)).map(card)}</div></section>}
       {page === 'drops' && <section className="section">{heading('LIMITED / NUMBERED', 'Số lượng là hữu hạn.', 'Thông tin minh bạch về quy mô phát hành, đợt mở bán (Drop) và số hàng còn lại.')}<div className="drop-grid">{drops.length > 0 ? drops.map((d, i) => <div className="drop-row" key={d.id}><span className="drop-num">0{i + 1}</span><div><h3>{d.name}</h3><span>EDITION OF {d.editionSize} • GIỚI HẠN {d.perAccountLimit} BẢN/TÀI KHOẢN</span><p style={{ margin: '0.25rem 0', fontSize: '0.85rem', color: '#888' }}>{d.description}</p><small style={{ color: d.status === 'LIVE' ? '#4caf50' : '#ff9800', fontWeight: 'bold' }}>{d.status === 'LIVE' ? '🟢 ĐANG MỞ BÁN' : d.status === 'SCHEDULED' ? `⏳ MỞ BÁN LÚC: ${new Date(d.opensAt).toLocaleString('vi-VN')}` : 'ĐÃ KẾT THÚC'}</small></div><strong style={{ alignSelf: 'center', padding: '0.25rem 0.5rem', background: 'rgba(255,255,255,0.05)', borderRadius: '4px' }}>{d.status}</strong></div>) : products.filter(p => p.limitedEdition).map((p, i) => <div className="drop-row" key={p.id}><span className="drop-num">0{i + 1}</span><div><h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3><span>EDITION OF {p.editionSize}</span></div><strong>{stocks[p.id] ? `${stocks[p.id].available} BẢN CÒN` : 'CHƯA CÓ HÀNG'}</strong><a href={`#/product/${p.slug}`}>↗</a></div>)}</div></section>}
       {detailSlug && !activeProduct && <section className="section">{detail?.product === null ? empty('Không tìm thấy sản phẩm hoặc không tải được chi tiết.') : <p role="status">Đang tải sản phẩm…</p>}</section>}
-      {activeProduct && <section className="section">{heading('ARCHIVE / PRODUCT DETAIL', activeProduct.name)}<div className="detail-layout"><div className="detail-art"><span>◈</span><small>RELIC / LIMITED ARTIFACT</small></div><div className="detail-copy"><p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} — LIMITED EDITION</p><h2>{activeProduct.name}</h2><p>{activeProduct.description}</p><div className="detail-stats"><div><span>TỔNG PHÁT HÀNH</span><b>{activeProduct.editionSize ?? '—'} bản</b></div><div><span>KHẢ DỤNG</span><b>{activeStock?.available ?? 'Chưa mở'} bản</b></div></div><div className="detail-price"><strong>{money(activeProduct.price, activeProduct.currency)}</strong><button className="primary-btn" disabled={!activeStock?.available || busy} onClick={() => addToCart(activeProduct)}>THÊM VÀO GIỎ ↗</button></div><p className="subnote">Đặt hàng sẽ giữ tồn kho tối đa 15 phút nếu bạn chưa bắt đầu thanh toán. Giao dịch VNPay đang chờ được xử lý theo kết quả xác minh IPN.</p></div></div></section>}
+      {activeProduct && <section className="section">{heading('ARCHIVE / PRODUCT DETAIL', activeProduct.name)}<div className="detail-layout"><div className="detail-art"><span>◈</span><small>RELIC / LIMITED ARTIFACT</small></div><div className="detail-copy"><p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} — LIMITED EDITION</p><h2>{activeProduct.name}</h2><p>{activeProduct.description}</p><div className="detail-stats"><div><span>TỔNG PHÁT HÀNH</span><b>{activeProduct.editionSize ?? '—'} bản</b></div><div><span>KHẢ DỤNG</span><b>{stockFresh ? activeStock?.available ?? 'Chưa mở' : 'Đang kiểm tra'} bản</b></div></div><div className="detail-price"><strong>{money(activeProduct.price, activeProduct.currency)}</strong><button className="primary-btn" disabled={!stockFresh || !activeStock?.available || busy} onClick={() => addToCart(activeProduct)}>THÊM VÀO GIỎ ↗</button></div><p className="subnote">Đặt hàng sẽ giữ tồn kho tối đa 15 phút nếu bạn chưa bắt đầu thanh toán. Giao dịch VNPay đang chờ được xử lý theo kết quả xác minh IPN.</p></div></div></section>}
       {page === 'cart' && <section className="section narrow">{heading('YOUR SELECTION', 'Giỏ hàng.', 'Kiểm tra vật phẩm trước khi đặt mua.')}{!auth ? empty('Đăng nhập để xem giỏ hàng.') : !cart?.items.length ? empty('Giỏ hàng của bạn hiện đang trống.') : <div className="panel">{cart.items.map(item => <div className="line-item" key={item.productId}><div><h3>{item.name}</h3><small>{money(item.lineTotal, item.currency)}</small></div><div className="quantity"><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity - 1)}>−</button><span>{item.quantity}</span><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity + 1)}>+</button></div><button className="text-btn" onClick={() => changeQuantity(item.productId, 0)}>XÓA</button></div>)}<div className="cart-total"><span>TẠM TÍNH</span><strong>{priceTotal ? money(priceTotal.amount, priceTotal.currency) : '—'}</strong></div><div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}><button className="secondary-btn" disabled={busy} onClick={clearCart}>LÀM TRỐNG GIỎ</button><button className="primary-btn full" disabled={busy} onClick={checkout}>TIẾP TỤC ĐẶT HÀNG →</button></div></div>}</section>}
       {page === 'checkout' && <section className="section narrow checkout-page">
         {heading('03 / PAYMENT', 'Hoàn tất thanh toán.', 'Đơn hàng đã được tạo và đang giữ chỗ trong 15 phút. Kiểm tra thông tin trước khi chuyển sang VNPay.')}
@@ -356,8 +469,10 @@ function App() {
               <div className="payment-panel-head"><div><p className="eyebrow">THANH TOÁN AN TOÀN</p><h2>Thanh toán qua VNPay</h2></div><span className="payment-status-badge pending">CHỜ THANH TOÁN</span></div>
               <div className="payment-order-ref"><div><span>MÃ ĐƠN HÀNG</span><code>{orderId}</code></div><button className="secondary-btn" onClick={() => void copyOrderId()}>{copiedOrder ? 'ĐÃ SAO CHÉP' : 'SAO CHÉP'}</button></div>
               <div className="payment-total"><span>TỔNG THANH TOÁN</span><strong>{checkoutOrder ? money(checkoutOrder.subtotal, checkoutOrder.currency) : 'Đang tải…'}</strong></div>
-              <p className="payment-description">Bạn sẽ được chuyển đến cổng VNPay Sandbox để nhập thông tin thanh toán. Chỉ xác nhận IPN hợp lệ từ VNPay mới cập nhật trạng thái đơn hàng và tồn kho.</p>
-              <button className="primary-btn full payment-submit" disabled={busy} onClick={() => beginPayment()}><span>TIẾP TỤC ĐẾN VNPAY</span><span>↗</span></button>
+              <p className="payment-description">Bạn sẽ được chuyển đến cổng VNPay Sandbox để nhập thông tin thanh toán. Chỉ IPN hoặc kết quả đối soát QueryDR đã xác thực mới cập nhật đơn hàng và tồn kho.</p>
+              {paymentConfigured === false && <p role="alert" className="subnote">VNPay chưa được cấu hình trên máy chủ. Đơn chưa bắt đầu thanh toán; có thể hủy hoặc thử lại sau.</p>}
+              {currentPayment && <p className="subnote">Đơn đã tạo giao dịch VNPay. <a href="#/payment">Kiểm tra trạng thái →</a></p>}
+              <button className="primary-btn full payment-submit" disabled={busy || paymentConfigured !== true || !auth || !!currentPayment || checkoutOrder?.status !== 'PENDING_CONFIRMATION'} onClick={() => beginPayment()}><span>TIẾP TỤC ĐẾN VNPAY</span><span>↗</span></button>
               <div className="payment-trust"><span>✓</span><p>Giao dịch thử nghiệm · Tiền tệ VND · Thời hạn thanh toán 15 phút</p></div>
             </div>
             <aside className="payment-aside"><p className="eyebrow">TRƯỚC KHI THANH TOÁN</p><h3>Một bước cuối.</h3><ul><li>Kiểm tra tổng tiền và mã đơn hàng.</li><li>Không đóng cửa sổ khi VNPay đang xử lý.</li><li>Quay lại RELIC để xem trạng thái xác nhận.</li></ul><a href="#/orders">XEM ĐƠN HÀNG CỦA TÔI →</a></aside>
@@ -365,30 +480,32 @@ function App() {
         </>}
       </section>}
       {page === 'payment' && <section className="section narrow payment-page">
-        {heading('PAYMENT / STATUS', 'Trạng thái thanh toán.', 'Kết quả chính thức được xác định bởi IPN đã ký từ VNPay, không chỉ bởi chuyển hướng trình duyệt.')}
-        {!auth ? empty('Vui lòng đăng nhập để xem trạng thái.') : <div className={`payment-status-card ${paymentMeta.tone}`}>
+        {heading('PAYMENT / STATUS', 'Trạng thái thanh toán.', 'Kết quả chính thức dựa trên IPN hoặc QueryDR đã xác thực, không phải chuyển hướng trình duyệt.')}
+        {!auth ? <div className="panel"><p>Vui lòng đăng nhập tài khoản đã đặt hàng để xem trạng thái.</p><a className="primary-btn" href="#/login">ĐĂNG NHẬP →</a></div> : <div className={`payment-status-card ${paymentMeta.tone}`}>
           <div className="payment-status-icon" aria-hidden="true">{paymentMeta.icon}</div>
           <div className="payment-status-copy"><p className="eyebrow">ĐƠN HÀNG CỦA BẠN</p><h2>{paymentMeta.label}</h2><p>{paymentMeta.description}</p></div>
-          <div className="payment-status-details"><div><span>MÃ ĐƠN HÀNG</span><code>{orderId || 'Không tìm thấy'}</code></div><div><span>MÃ THAM CHIẾU</span><code>{payment?.txnRef || 'Đang chờ tạo'}</code></div><div><span>SỐ TIỀN</span><strong>{payment ? money(payment.amountVnd, 'VND') : '—'}</strong></div><div><span>PHẢN HỒI VNPay</span><strong>{payment?.responseCode || 'Đang chờ IPN'}</strong></div></div>
-          {paymentReturn && <div className={`payment-return-note ${paymentReturn === 'verified' ? 'verified' : 'unverified'}`}>{paymentReturn === 'verified' ? 'Đã nhận chuyển hướng có chữ ký từ VNPay. Đang đối chiếu IPN…' : 'Chuyển hướng từ VNPay chưa xác thực. Trạng thái đơn hàng vẫn chỉ dựa trên IPN.'}</div>}
+          <div className="payment-status-details"><div><span>MÃ ĐƠN HÀNG</span><code>{returnRef ? 'Đang xác minh giao dịch' : orderId || 'Không tìm thấy'}</code></div><div><span>MÃ THAM CHIẾU</span><code>{currentPayment?.txnRef || returnRef || 'Đang chờ tạo'}</code></div><div><span>SỐ TIỀN</span><strong>{currentPayment ? money(currentPayment.amountVnd, 'VND') : '—'}</strong></div><div><span>PHẢN HỒI VNPay</span><strong>{currentPayment?.responseCode || 'Đang đối soát'}</strong></div></div>
+          {returnError && <p role="alert">{returnError}</p>}
+          {paymentReturn && <div className={`payment-return-note ${paymentReturn === 'verified' ? 'verified' : 'unverified'}`}>{paymentReturn === 'verified' ? 'Trình duyệt đã quay về từ VNPay. Đang kiểm tra kết quả trên máy chủ…' : 'Chuyển hướng từ VNPay chưa xác thực. Trạng thái đơn hàng vẫn dựa trên xác nhận từ máy chủ VNPay.'}</div>}
           <div className="payment-status-actions"><button className="primary-btn" onClick={refreshPayment} disabled={busy}>KIỂM TRA TRẠNG THÁI ↻</button><a className="secondary-btn" href="#/orders">XEM ĐƠN HÀNG</a></div>
         </div>}
       </section>}
       {page === 'orders' && <section className="section narrow">{heading('MEMBER / ORDERS', 'Đơn hàng của tôi.')}{!auth ? empty('Đăng nhập để xem đơn hàng.') : !orders.length ? empty('Bạn chưa có đơn hàng.') : <div className="panel">{orders.map(o => <div className="line-item" key={o.orderId}><div><h3><a href={`#/order/${o.orderId}`}>#{o.orderId.slice(0, 8).toUpperCase()}</a></h3><small>{o.status}</small></div><strong>{money(o.subtotal, o.currency)}</strong><a href={`#/order/${o.orderId}`}>CHI TIẾT ↗</a></div>)}</div>}</section>}
       {orderDetail && <section className="section narrow">{heading('ORDER / DETAIL', 'Chi tiết đơn hàng.') }<div className="panel"><div className="mono-id">{orderDetail.orderId}</div><h3>Trạng thái: {orderDetail.status}</h3>{orderDetail.items?.map((i, n) => <div className="line-item" key={n}><span>{i.name} × {i.quantity}</span><strong>{money(i.lineTotal, orderDetail.currency)}</strong></div>)}<div className="cart-total"><span>TỔNG CỘNG</span><strong>{money(orderDetail.subtotal, orderDetail.currency)}</strong></div>{orderDetail.status === 'PENDING_CONFIRMATION' && <><div className="order-actions"><button className="secondary-btn order-action cancel-order" disabled={busy} onClick={() => cancelOrder(orderDetail.orderId)}>HỦY ĐƠN HÀNG</button><button className="primary-btn order-action" disabled={busy} onClick={() => continueCheckout(orderDetail.orderId)}>TIẾP TỤC THANH TOÁN ↗</button></div><p className="subnote order-action-note">Đơn hàng đang được giữ trong thời gian giới hạn. Bạn có thể hủy để trả lại số lượng hoặc tiếp tục sang VNPay.</p></>}</div></section>}
       {(page === 'login' || page === 'register') && <section className="section narrow">{heading('MEMBER / ACCESS', page === 'login' ? 'Đăng nhập RELIC.' : 'Tạo tài khoản.') }<div className="panel"><form className="auth-form" onSubmit={e => passwordAuth(page === 'register' ? 'register' : 'login', e)}><label>Email<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="ban@example.com"/></label><label>Mật khẩu<input type="password" required minLength={8} value={password} onChange={e => setPassword(e.target.value)}/></label><button className="primary-btn full" disabled={busy}>{page === 'login' ? 'ĐĂNG NHẬP →' : 'ĐĂNG KÝ →'}</button></form><div className="auth-divider">HOẶC</div><GoogleLoginButton clientId={googleClientId} onCredential={signInGoogle} isLinking={!!auth}/><p className="subnote">{page === 'login' ? <a href="#/register">Chưa có tài khoản? Đăng ký →</a> : <a href="#/login">Đã có tài khoản? Đăng nhập →</a>}</p></div></section>}
-      {page === 'account' && <section className="section narrow">{heading('MY RELIC / PROFILE', 'Tài khoản của tôi.')}{auth ? <div className="panel"><p className="eyebrow">THÀNH VIÊN RELIC</p><h2>{auth.account.email}</h2><p>Vai trò: {auth.account.roles.join(' / ')}</p><p>Trạng thái: {auth.account.status}</p><div className="auth-divider">LIÊN KẾT GOOGLE</div><GoogleLoginButton clientId={googleClientId} onCredential={signInGoogle} isLinking={!!auth}/><div className="account-actions"><a href="#/orders">ĐƠN HÀNG →</a>{role(auth, 'CUSTOMER') && <><a href="#/notices">THÔNG BÁO →</a><a href="#/certificates">CHỨNG NHẬN →</a></>}{admin && <a href="#/admin/reports">BÁO CÁO PDF →</a>}{merchant && <><a href="#/admin/orders">KHU QUẢN TRỊ →</a><a href="#/admin/drops">QUẢN LÝ DROP →</a><a href="#/admin/catalog-dashboard">CATALOG DASHBOARD →</a><a href="#/admin/analytics">ANALYTICS →</a></>}<button className="text-btn" onClick={() => { clearSession(); setAuth(null); navigate('home') }}>ĐĂNG XUẤT</button></div></div> : <div className="panel"><p>Đăng nhập để quản lý bộ sưu tập và đơn hàng.</p><a href="#/login" className="primary-btn">ĐĂNG NHẬP →</a></div>}</section>}
+      {page === 'account' && <section className="section narrow">{heading('MY RELIC / PROFILE', 'Tài khoản của tôi.')}{auth ? <div className="panel"><p className="eyebrow">THÀNH VIÊN RELIC</p><h2>{auth.account.email}</h2><p>Vai trò: {auth.account.roles.join(' / ')}</p><p>Trạng thái: {auth.account.status}</p><div className="auth-divider">LIÊN KẾT GOOGLE</div><GoogleLoginButton clientId={googleClientId} onCredential={signInGoogle} isLinking={!!auth}/><div className="account-actions"><a href="#/orders">ĐƠN HÀNG →</a>{role(auth, 'CUSTOMER') && <><a href="#/notices">THÔNG BÁO →</a><a href="#/certificates">CHỨNG NHẬN →</a></>}{admin && <><a href="#/admin/reports">BÁO CÁO PDF →</a><a href="#/admin/payments">ĐỐI SOÁT VNPAY →</a></>}{merchant && <><a href="#/admin/orders">KHU QUẢN TRỊ →</a><a href="#/admin/drops">QUẢN LÝ DROP →</a><a href="#/admin/catalog-dashboard">CATALOG DASHBOARD →</a><a href="#/admin/analytics">ANALYTICS →</a></>}<button className="text-btn" onClick={() => { clearSession(); setAuth(null); navigate('home') }}>ĐĂNG XUẤT</button></div></div> : <div className="panel"><p>Đăng nhập để quản lý bộ sưu tập và đơn hàng.</p><a href="#/login" className="primary-btn">ĐĂNG NHẬP →</a></div>}</section>}
       {page === 'notices' && <section className="section narrow">{heading('MY RELIC / NOTICE', 'Thông báo của tôi.')}{auth && role(auth, 'CUSTOMER') ? <NoticePanel key={auth.account.id} auth={auth}/> : empty('Yêu cầu đăng nhập tài khoản khách hàng.')}</section>}
       {page === 'certificates' && <section className="section narrow">{heading('MY RELIC / CERTIFICATES', 'Chứng nhận sưu tầm.')}{auth && role(auth, 'CUSTOMER') ? <CertificatePanel key={auth.account.id} auth={auth}/> : empty('Yêu cầu đăng nhập tài khoản khách hàng.')}</section>}
+      {page === 'admin/payments' && <section className="section">{heading('BACK OFFICE / PAYMENTS', 'Đối soát VNPay.')}{admin && auth ? <PendingPayments auth={auth}/> : empty('Yêu cầu quyền Admin.')}</section>}
       {page === 'admin/analytics' && <section className="section">{heading('BACK OFFICE / KAFKA', 'Analytics & Trending.')}{merchant && auth ? <AdminAnalyticsPanel key={auth.account.id} auth={auth}/> : empty('Yêu cầu quyền Merchant hoặc Admin.')}</section>}
       {page === 'admin/catalog-dashboard' && <section className="section">{heading('BACK OFFICE / GRAPHQL', 'Tổng quan Catalog.')}{merchant && auth ? <AdminCatalogGraphqlPanel key={auth.account.id} auth={auth}/> : empty('Yêu cầu quyền Merchant hoặc Admin.')}</section>}
       {page === 'admin/reports' && <section className="section">{heading('BACK OFFICE / REPORTS', 'Báo cáo PDF.')}{admin && auth ? <AdminReportsPanel auth={auth} drops={drops}/> : empty('Chỉ Admin được xuất báo cáo.')}</section>}
       {page === 'admin/drops' && <section className="section">{heading('BACK OFFICE / DROPS', 'Quản lý đợt mở bán.')}{merchant && auth ? <AdminDropPanel auth={auth} products={adminProducts} drops={drops} onCreated={reloadCatalog}/> : empty('Yêu cầu quyền Merchant hoặc Admin.')}</section>}
       {page === 'admin/orders'  && <section className="section">{heading('BACK OFFICE / ORDERS', 'Quản lý đơn hàng.')}{!merchant ? empty('Yêu cầu quyền Merchant hoặc Admin.') : <AdminOrders auth={auth!} busy={busy} run={run}/>}</section>}
       {page === 'admin/users' && <section className="section">{heading('BACK OFFICE / USERS', 'Người dùng.')}{!admin ? empty('Chỉ Admin được xem danh sách người dùng.') : <div className="panel data-table">{users.map(u => <div className="line-item" key={u.id}><strong>{u.email}</strong><span>{u.roles.join(', ')}</span><small>{u.status}</small>{!u.roles.includes('MERCHANT') && u.status === 'ACTIVE' && <button className="secondary-btn" disabled={busy} onClick={() => grantMerchant(u.id)}>CẤP MERCHANT</button>}</div>)}</div>}</section>}
-      {page === 'admin/inventory' && <section className="section">{heading('BACK OFFICE / INVENTORY', 'Kho hàng giới hạn.')}{!merchant ? empty('Yêu cầu quyền Merchant hoặc Admin.') : <div className="panel data-table">{adminProducts.map(p => <div className="line-item" key={p.id}><div><strong>{p.name}</strong><small>Giới hạn: {p.editionSize ?? '—'} • {p.status}</small></div><span>{stocks[p.id] ? `Còn ${stocks[p.id].available}` : 'Chưa khởi tạo'}</span>{!stocks[p.id] && p.status === 'ACTIVE' && <button className="secondary-btn" disabled={busy} onClick={() => initStock(p.id, p.editionSize)}>TẠO TỒN KHO</button>}</div>)}</div>}</section>}
+      {page === 'admin/inventory' && <section className="section">{heading('BACK OFFICE / INVENTORY', 'Kho hàng giới hạn.')}{!merchant ? empty('Yêu cầu quyền Merchant hoặc Admin.') : <div className="panel data-table">{adminProducts.map(p => <div className="line-item" key={p.id}><div><strong>{p.name}</strong><small>Giới hạn: {p.editionSize ?? '—'} • {p.status}</small></div><span>{!stockFresh ? 'Đang kiểm tra' : stocks[p.id] ? `Còn ${stocks[p.id].available}` : 'Chưa khởi tạo'}</span>{stockFresh && !stocks[p.id] && p.status === 'ACTIVE' && <button className="secondary-btn" disabled={busy || !stockFresh} onClick={() => initStock(p.id, p.editionSize)}>TẠO TỒN KHO</button>}</div>)}</div>}</section>}
       {page === 'admin/products' && <section className="section">{heading('BACK OFFICE / CATALOG', 'Quản lý sản phẩm.')}{!merchant ? empty('Yêu cầu quyền Merchant hoặc Admin.') : <div className="admin-grid"><form className="panel auth-form" onSubmit={createProduct}><h2>Thêm bản giới hạn</h2><label>Tên sản phẩm<input required value={formName} onChange={e => setFormName(e.target.value)}/></label><label>Slug<input required value={formSlug} onChange={e => setFormSlug(e.target.value)}/></label><label>Mô tả<textarea required value={formDescription} onChange={e => setFormDescription(e.target.value)}/></label><label>Giá VND<input type="number" min="0" required value={formPrice} onChange={e => setFormPrice(e.target.value)}/></label><label>Số lượng phát hành<input type="number" min="1" required value={formEdition} onChange={e => setFormEdition(e.target.value)}/></label><label>Bộ sưu tập<select value={formCollection} onChange={e => setFormCollection(e.target.value)}>{collections.map(c => <option value={c.slug} key={c.slug}>{c.name}</option>)}</select></label><button className="primary-btn full" disabled={busy}>TẠO SẢN PHẨM</button></form><div className="panel"><h2>Sản phẩm đã có <button className="text-btn" onClick={refreshAdmin}>↻</button></h2>{adminProducts.map(p => <div className="line-item" key={p.id}><div><b>{p.name}</b><small>{p.status} • {p.editionSize} bản</small></div>{p.status === 'ACTIVE' && <button className="text-btn" disabled={busy} onClick={() => archiveProduct(p.id)}>LƯU TRỮ</button>}</div>)}</div></div>}</section>}
-      {!['home', 'catalog', 'collections', 'drops', 'cart', 'checkout', 'payment', 'orders', 'login', 'register', 'account', 'notices', 'certificates', 'admin/catalog-dashboard', 'admin/analytics', 'admin/reports', 'admin/drops', 'admin/orders', 'admin/users', 'admin/inventory', 'admin/products'].includes(page) && !page.startsWith('product/') && !page.startsWith('collection/') && !page.startsWith('order/') && <section className="section">{heading('404 / ARCHIVE', 'Không tìm thấy trang.')}{empty('Đường dẫn này không tồn tại trong RELIC.')}</section>}
+      {!['home', 'catalog', 'collections', 'drops', 'cart', 'checkout', 'payment', 'orders', 'login', 'register', 'account', 'notices', 'certificates', 'admin/catalog-dashboard', 'admin/analytics', 'admin/reports', 'admin/payments', 'admin/drops', 'admin/orders', 'admin/users', 'admin/inventory', 'admin/products'].includes(page) && !page.startsWith('product/') && !page.startsWith('collection/') && !page.startsWith('order/') && <section className="section">{heading('404 / ARCHIVE', 'Không tìm thấy trang.')}{empty('Đường dẫn này không tồn tại trong RELIC.')}</section>}
     </main>
     <footer className="site-footer"><a className="footer-brand" href="#/home">RELIC ✳</a><p>LIMITED COLLECTIBLES. INFINITE MEMORIES.</p><div><a href="#/catalog">Shop</a><a href="#/drops">Limited Drops</a><a href="#/account">Account</a>{merchant && <a href="#/admin/catalog-dashboard">Catalog Dashboard</a>}{merchant && <a href="#/admin/analytics">Analytics</a>}{merchant && <a href="#/admin/products">Admin Products</a>}{merchant && <a href="#/admin/drops">Drops Admin</a>}{merchant && <a href="#/admin/inventory">Inventory</a>}{merchant && <a href="#/admin/orders">Orders</a>}{admin && <a href="#/admin/users">Users</a>}{admin && <a href="#/admin/reports">Reports</a>}</div><small>API STATUS: {health} · DEMO SANDBOX · © RELIC 2026</small></footer>
   </div>
@@ -399,9 +516,26 @@ function AdminOrders({ auth, busy, run }: { auth: AuthResult; busy: boolean; run
   const refresh = useCallback(async () => { setAll(await protectedApi<DetailedOrder[]>(base, 'orders/admin', auth)) }, [auth])
   useEffect(() => { void refresh().catch(() => {}) }, [refresh])
   const action = (id: string, type: 'confirm' | 'cancel') => void run(async () => {
-    await protectedApi(base, `orders/${id}/${type}`, auth, 'POST'); await refresh()
+    await protectedApi(base, `orders/${id}/${type}`, auth, 'POST'); await refresh(); window.dispatchEvent(new Event('relic-stock-refresh'))
   })
   return <div className="panel data-table">{!all.length ? <p>Chưa có đơn hàng nào.</p> : all.map(o => <div className="line-item" key={o.orderId}><div><h3>#{o.orderId.slice(0, 8)}</h3><small>{o.status} — {money(o.subtotal, o.currency)}</small></div>{o.status === 'PENDING_CONFIRMATION' && <div className="admin-actions"><button disabled={busy} className="secondary-btn" onClick={() => action(o.orderId, 'confirm')}>XÁC NHẬN ĐƠN CHƯA TRẢ ONLINE</button><button disabled={busy} className="text-btn" onClick={() => action(o.orderId, 'cancel')}>HỦY</button></div>}</div>)}</div>
 }
 
+function PendingPayments({auth}: {auth: AuthResult}) {
+  type Row = {orderId: string; txnRef: string; amountVnd: number; createdAt: string; nextCheckAt: string | null}
+  const [rows, setRows] = useState<Row[]>([])
+  const [page, setPage] = useState(0)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    let live = true
+    void protectedApi<Row[]>(base, `payments/admin/pending?page=${page}`, auth).then(r => { if (live) { setRows(r); setError('') } }).catch(() => { if (live) setError('Không tải được giao dịch đang chờ.') }).finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
+  }, [auth, page, revision])
+  return <div className="panel"><p>Giao dịch chưa xác định kết quả. Chỉ IPN hoặc QueryDR đã xác thực được phép chốt giao dịch. Không tự nhả kho khi VNPay không tìm thấy giao dịch.</p>
+    <button className="secondary-btn" disabled={loading} onClick={() => {setLoading(true); setRevision(r=>r+1)}}>Làm mới ↻</button>
+    {error && <p role="alert">{error}</p>}{loading ? <p>Đang tải…</p> : !rows.length ? <p>Không có giao dịch đang chờ.</p> : rows.map(r=><div key={r.txnRef} className="line-item"><div><b>{r.txnRef}</b><small>Đơn {r.orderId} · {new Date(r.createdAt).toLocaleString('vi-VN')}</small><small>QueryDR tiếp theo sớm nhất: {r.nextCheckAt ? new Date(r.nextCheckAt).toLocaleString('vi-VN') : 'Chưa truy vấn'}</small></div><strong>{money(r.amountVnd)}</strong></div>)}
+    <div className="admin-actions"><button disabled={loading || page===0} onClick={()=>{setLoading(true);setPage(p=>p-1)}}>Trước</button><span>Trang {page+1}</span><button disabled={loading || rows.length<50} onClick={()=>{setLoading(true);setPage(p=>p+1)}}>Sau</button></div></div>
+}
 export default App

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import type { AuthResult } from './auth'
+import { authenticatedFetch, type AuthResult } from './auth'
 
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
 type Candidate = { id: string; slug: string; name: string; price: number; currency: string; limitedEdition: boolean; editionSize: number | null }
@@ -18,7 +18,7 @@ export function CollectorAssistantPanel({ auth }: { auth: AuthResult | null }) {
     if (!auth || busy || !preference.trim()) return
     setBusy(true); setError(''); setResult(null)
     try {
-      const response = await fetch(`${base}/api/v1/assistant/recommend`, {
+      const response = await authenticatedFetch(`${base}/api/v1/assistant/recommend`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.accessToken}` },
         body: JSON.stringify({ preference: preference.trim(), maxBudget: budget ? Number(budget) : null, limitedOnly }),
         signal: AbortSignal.timeout(16000),

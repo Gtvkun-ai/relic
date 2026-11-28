@@ -1,8 +1,8 @@
-import type { AuthResult } from './auth'
+import { authenticatedFetch, type AuthResult } from './auth'
 
 // PDF là dữ liệu nhị phân; protectedApi hiện tại chỉ hỗ trợ JSON.
 export async function downloadReport(base: string, path: string, auth: AuthResult, filename: string) {
-  const response = await fetch(`${base}/api/v1/${path}`, {
+  const response = await authenticatedFetch(`${base}/api/v1/${path}`, {
     headers: { Authorization: `Bearer ${auth.accessToken}`, Accept: 'application/pdf' },
     cache: 'no-store',
   })

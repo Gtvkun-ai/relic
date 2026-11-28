@@ -58,6 +58,10 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: V20 session unit tests
+        working-directory: frontend
+        run: node --experimental-strip-types --test tests/session.test.mjs
+
       - name: Lint
         working-directory: frontend
         run: npm run lint
@@ -90,6 +94,12 @@ jobs:
         working-directory: infra
         run: |
           cp .env.example .env
+          # Merchant giả lập chỉ tồn tại trên stack CI cô lập, không gọi VNPay thật.
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p=Path('.env'); s=p.read_text()
+          p.write_text(s.replace('VNPAY_TMN_CODE=\n','VNPAY_TMN_CODE=V20TEST1\n').replace('VNPAY_HASH_SECRET=\n','VNPAY_HASH_SECRET=v20-local-fixture-only-not-a-real-merchant\n'))
+          PYCODE
           docker compose --profile app --profile mail up -d --build --wait
           python3 v16_cutover.py --apply
           docker compose -f docker-compose.yml -f docker-compose.microservices.yml --profile app --profile mail --profile distributed up -d --build --wait
@@ -99,6 +109,15 @@ jobs:
           V16_ADMIN_EMAIL: admin@relic.local
           V16_ADMIN_PASSWORD: admin-secret-2026
         run: python3 v16_smoke.py --local-only
+      - name: V20 checkout / synthetic payment / security / load gate
+        working-directory: infra
+        env:
+          V20_ADMIN_EMAIL: admin@relic.local
+          V20_ADMIN_PASSWORD: admin-secret-2026
+          V20_SYNTHETIC_FIXTURE: 'yes'
+        run: |
+          python3 v20_acceptance.py e2e --local-only --synthetic-vnpay
+          python3 v20_acceptance.py load --local-only --requests 120 --workers 4 --p95-ms 2000
       - name: V18 monitoring and trace smoke
         working-directory: infra
         run: |

@@ -290,6 +290,26 @@ class OrderingPostgresIntegrationTest {
     }
 
     @Test
+    void v20BatchStockAndPaymentReferenceRespectOwnership() throws Exception {
+        var product = limitedDrop(2, 1, Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
+        var buyer = register("v20-buyer@example.com", "password-123");
+        var other = register("v20-other@example.com", "password-123");
+        addToCart(buyer, product, 1);
+        var order = checkoutAndGetId(buyer);
+        mockMvc.perform(get("/api/v1/inventory/batch").param("ids", product.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].available").value(1));
+        mockMvc.perform(post("/api/v1/payments/vnpay/orders/{id}", order).header("Authorization", "Bearer " + buyer)).andExpect(status().isOk());
+        var ref = jdbc.queryForObject("select txn_ref from vnpay_payments where order_id=?", String.class, order);
+        mockMvc.perform(get("/api/v1/payments/references/{ref}",ref).header("Authorization","Bearer " + other)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/payments/references/{ref}",ref).header("Authorization","Bearer " + buyer)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
+        mockMvc.perform(get("/api/v1/payments/admin/pending").header("Authorization","Bearer " + buyer)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/auth/config")).andExpect(status().isOk()).andExpect(jsonPath("$.googleClientId").exists());
+        mockMvc.perform(get("/api/v1/payments/vnpay/return").param("vnp_TxnRef",ref)).andExpect(status().isFound())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Location",org.hamcrest.Matchers.endsWith("#/payment")));
+        assertThat(jdbc.queryForObject("select status from vnpay_payments where order_id=?",String.class,order)).isEqualTo("PENDING");
+    }
+
+    @Test
     void v12SignedIpnIssuesOneCertificatePerUnitAndCannotDuplicate() throws Exception {
         var now = Instant.now();
         var product = limitedDrop(5, 2, now.minusSeconds(60), now.plusSeconds(3600));

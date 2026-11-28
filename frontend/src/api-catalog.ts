@@ -27,9 +27,12 @@ export type CatalogPage = {
   last: boolean
 }
 
-export async function fetchCatalog(apiBaseUrl: string): Promise<CatalogPage> {
+export async function fetchCatalog(apiBaseUrl: string, options?: { page: number; q: string; collection?: string; signal?: AbortSignal }): Promise<CatalogPage> {
   // Backend giới hạn kích thước một trang catalog ở 48 sản phẩm.
-  const response = await fetch(apiBaseUrl + '/api/v1/products?size=48&sort=NEWEST')
+  const params = new URLSearchParams({size: options ? '12' : '48', sort: 'NEWEST', page: String(options?.page ?? 0)})
+  if (options?.q.trim()) params.set('q', options.q.trim())
+  if (options?.collection) params.set('collection', options.collection)
+  const response = await fetch(apiBaseUrl + '/api/v1/products?' + params, { signal: options?.signal })
 
   if (!response.ok) {
     throw new Error('Catalog request failed with ' + response.status)

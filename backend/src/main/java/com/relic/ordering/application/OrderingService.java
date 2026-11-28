@@ -198,7 +198,7 @@ public class OrderingService implements OrderPayments {
     public OrderingModels.OrderView confirm(UUID orderId) {
         var order = orders.findLockedById(orderId).orElseThrow(() -> OrderingException.orderNotFound(orderId));
         if (order.isOnlinePaymentStarted()) {
-            throw OrderingException.invalidState(orderId, "Online payment can only be confirmed through verified VNPay IPN");
+            throw OrderingException.invalidState(orderId, "Online payment can only be confirmed through verified VNPay IPN or reconciliation");
         }
         if (order.isUnpaidReservationExpired(Instant.now())) {
             throw OrderingException.invalidState(orderId, "Reservation đã hết hạn; khách cần đặt lại đơn");

@@ -54,7 +54,7 @@ export default function GoogleLoginButton({
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!clientId) return
+    if (!clientId || !window.isSecureContext) return
     let live = true
     loadGoogleScript().then(() => {
       if (!live || !window.google || !containerRef.current) return
@@ -76,8 +76,9 @@ export default function GoogleLoginButton({
   }, [clientId, isLinking, onCredential])
 
   if (!clientId) {
-    return <p className="auth-hint">Chưa cấu hình Google Client ID. Xem docs/google-login.md.</p>
+    return <p className="auth-hint">Chưa cấu hình Google Client ID hoặc đang tải cấu hình. Xem docs/google-login.md.</p>
   }
+  if (!window.isSecureContext) return <p role="alert">Google Sign-In cần HTTPS hoặc localhost.</p>
   return <div>
     <div ref={containerRef} className="google-signin-button" aria-label="Google Sign-In" />
     {error && <p className="auth-error" role="alert">{error}</p>}

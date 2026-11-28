@@ -24,11 +24,15 @@ public class VnpaySigner {
                 .collect(Collectors.joining("&"));
     }
     public String sign(Map<String, String> params, String secret) {
+        return signRaw(canonical(params), secret);
+    }
+    // QueryDR dùng chuỗi phân tách bằng |, không dùng canonical URL của PAY/IPN.
+    public String signRaw(String data, String secret) {
         if (secret == null || secret.isBlank()) throw new IllegalStateException("VNPAY_HASH_SECRET is not configured");
         try {
             Mac mac = Mac.getInstance("HmacSHA512");
             mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA512"));
-            return HexFormat.of().formatHex(mac.doFinal(canonical(params).getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
             throw new IllegalStateException("Cannot calculate VNPay signature", e);
         }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AuthResult } from './auth'
+import { authenticatedFetch, type AuthResult } from './auth'
 
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
 const size = 10
@@ -39,7 +39,7 @@ export function AdminCatalogGraphqlPanel({ auth }: { auth: AuthResult }) {
     async function load() {
       setLoading(true); setError(''); setData(null)
       try {
-        const response = await fetch(`${base}/api/v1/admin/graphql`, {
+        const response = await authenticatedFetch(`${base}/api/v1/admin/graphql`, {
           method: 'POST', signal: controller.signal, cache: 'no-store',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.accessToken}` },
           body: JSON.stringify({ query, variables: { page, collectionPage, dropPage, size, status: status || null } }),

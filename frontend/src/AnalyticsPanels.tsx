@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AuthResult } from './auth'
+import { authenticatedFetch, type AuthResult } from './auth'
 
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
 type Sort = 'TRENDING' | 'BEST_SELLING'
@@ -12,7 +12,7 @@ export function useProductView(productId: string | undefined, auth: AuthResult |
   useEffect(() => {
     if (!productId || !token) return
     const controller = new AbortController()
-    void fetch(`${base}/api/v1/analytics/views/${productId}`, {
+    void authenticatedFetch(`${base}/api/v1/analytics/views/${productId}`, {
       method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal: controller.signal,
     }).catch(() => { /* Analytics không ảnh hưởng trải nghiệm mua hàng. */ })
     return () => controller.abort()
@@ -25,7 +25,7 @@ export function TrendingPanel() {
   const [refresh, setRefresh] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
-    void fetch(`${base}/api/v1/analytics/trending?sort=${sort}&limit=8`, { signal: controller.signal })
+    void authenticatedFetch(`${base}/api/v1/analytics/trending?sort=${sort}&limit=8`, { signal: controller.signal })
       .then(response => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json() as Promise<Ranked[]> })
       .then(items => { if (!controller.signal.aborted) setResult({ sort, items, error: false }) })
       .catch(() => { if (!controller.signal.aborted) setResult({ sort, items: [], error: true }) })
@@ -51,7 +51,7 @@ export function AdminAnalyticsPanel({ auth }: { auth: AuthResult }) {
   const token = auth.accessToken
   useEffect(() => {
     const controller = new AbortController()
-    void fetch(`${base}/api/v1/admin/analytics`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
+    void authenticatedFetch(`${base}/api/v1/admin/analytics`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
       .then(response => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json() as Promise<Dashboard> })
       .then(result => { if (!controller.signal.aborted) { setData(result); setError('') } })
       .catch(() => { if (!controller.signal.aborted) setError('Không tải được Analytics. Hãy thử làm mới hoặc đăng nhập lại.') })

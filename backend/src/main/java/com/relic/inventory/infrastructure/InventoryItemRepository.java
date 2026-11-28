@@ -10,5 +10,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
 
     Optional<InventoryItem> findByProductId(UUID productId);
 
+    java.util.List<InventoryItem> findByProductIdIn(java.util.Collection<UUID> ids);
+
     boolean existsByProductId(UUID productId);
 }

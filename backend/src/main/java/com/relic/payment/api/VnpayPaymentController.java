@@ -29,9 +29,21 @@ public class VnpayPaymentController {
         return service.start(orderId, request.getRemoteAddr());
     }
 
+    @GetMapping("/admin/pending")
+    public java.util.List<VnpayPaymentService.PendingReview> pending(@RequestParam(defaultValue="0") int page) {
+        return service.pendingReview(page);
+    }
+    @GetMapping("/vnpay/configured")
+    public Map<String, Boolean> configured() { return Map.of("configured", service.configured()); }
+
     @GetMapping("/orders/{orderId}")
     public VnpayPaymentService.StatusResponse status(@PathVariable UUID orderId) {
         return service.status(orderId);
+    }
+
+    @GetMapping("/references/{ref}")
+    public VnpayPaymentService.StatusResponse statusByReference(@PathVariable String ref) {
+        return service.statusByReference(ref);
     }
 
     @GetMapping("/vnpay/ipn")
@@ -53,7 +65,7 @@ public class VnpayPaymentController {
         String url = service.frontendUrl() + separator + "vnpayReturn="
                 + (result.validSignature() ? "verified" : "invalid")
                 + "&txnRef=" + URLEncoder.encode(result.txnRef(), StandardCharsets.UTF_8)
-                + "&code=" + URLEncoder.encode(result.responseCode(), StandardCharsets.UTF_8) + "#payment";
+                + "&code=" + URLEncoder.encode(result.responseCode(), StandardCharsets.UTF_8) + "#/payment";
         return ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION, url).build();
     }
 
@@ -67,6 +79,7 @@ public class VnpayPaymentController {
     @ExceptionHandler(PaymentException.class)
     ResponseEntity<Map<String, String>> handlePayment(PaymentException e) {
         HttpStatus status = switch (e.code()) {
+            case "INVALID_PAGE" -> HttpStatus.BAD_REQUEST;
             case "PAYMENT_NOT_FOUND" -> HttpStatus.NOT_FOUND;
             case "VNPAY_NOT_CONFIGURED" -> HttpStatus.SERVICE_UNAVAILABLE;
             default -> HttpStatus.CONFLICT;

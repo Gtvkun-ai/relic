@@ -3,3 +3,7 @@
 
 /* V17: giữ style form đồng nhất với RELIC, không thay đổi layout trang khác. */
 .collector-form{display:grid;gap:12px;max-width:850px}.collector-form label{font-size:13px;font-weight:600}.collector-form textarea,.collector-form input[type=number]{width:100%;padding:14px;border:1px solid #deded4;background:#fafaf7;resize:vertical}.collector-form button{justify-self:start}.collector-form a{text-decoration:underline}
+
+/* V20: thông tin độ tươi tồn kho, không che trạng thái lỗi kết nối. */
+.stock-status { font-size: .82rem; padding: .5rem 1rem; text-align: right; opacity: .85; }
+.stock-status button { margin-left: .6rem; }

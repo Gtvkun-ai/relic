@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Bỏ giữ hàng khi KHÔNG bắt đầu thanh toán trong 15 phút; VNPay pending cần reconcile riêng. */
+/** Bỏ giữ hàng khi KHÔNG bắt đầu thanh toán trong 15 phút; VNPay pending do VnpayReconciliationJob xử lý riêng; không tự nhả kho khi chưa rõ kết quả. */
 @Component
 public class OrderReservationExpiryJob {
     private static final Logger log = LoggerFactory.getLogger(OrderReservationExpiryJob.class);

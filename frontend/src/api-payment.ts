@@ -1,4 +1,4 @@
-import type { AuthResult } from './auth'
+import { authenticatedFetch, type AuthResult } from './auth'
 
 export type CartView = {
   cartId: string | null
@@ -11,7 +11,7 @@ export type PaymentStatus = { orderId: string; txnRef: string; status: string; a
 export type PaymentStart = { orderId: string; txnRef: string; status: string; paymentUrl: string }
 
 export async function protectedApi<T>(base: string, path: string, auth: AuthResult, method: string = 'GET', body?: object): Promise<T> {
-  const response = await fetch(`${base}/api/v1/${path}`, {
+  const response = await authenticatedFetch(`${base}/api/v1/${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${auth.accessToken}`,
@@ -21,7 +21,7 @@ export async function protectedApi<T>(base: string, path: string, auth: AuthResu
   })
   if (!response.ok) {
     let message = `HTTP ${response.status}`
-    try { const error = await response.json() as { message?: string; code?: string }; message = error.message || error.code || message }
+    try { const error = await response.json() as { message?: string; code?: string }; message = [error.code, error.message].filter(Boolean).join(": ") || message }
     catch { /* non-JSON error */ }
     throw new Error(message)
   }
