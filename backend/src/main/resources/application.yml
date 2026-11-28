@@ -165,7 +165,7 @@ relic:
     enabled: ${RELIC_ANALYTICS_ENABLED:true}
     publish-delay-ms: ${RELIC_ANALYTICS_PUBLISH_INTERVAL_MS:500}
   cors:
-    allowed-origins: ${RELIC_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    allowed-origins: ${RELIC_CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174,https://ten-mien-cua-ban.trycloudflare.com}
   security:
     jwt:
       issuer: ${RELIC_JWT_ISSUER:relic-backend}
