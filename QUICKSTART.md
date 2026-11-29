@@ -127,17 +127,16 @@ npm run build
 
 - Trang chủ: Bán chạy / Thịnh hành 7 ngày.
 - Tài khoản Merchant/Admin → Analytics: `#/admin/analytics` (hoặc `http://localhost:5173/#/admin/analytics`).
-- Xem `RELIC_V15_HUONG_DAN.md` để chạy test Kafka và demo mất broker.
+- Kafka dùng cho analytics; cấu hình local nằm trong `infra/docker-compose.yml`, consumer có thể tắt bằng biến môi trường khi cần demo mất broker.
 
 
 ## V16 — Microservices
 
-Đọc `RELIC_V16_HUONG_DAN.md` trước khi chuyển DB sang mode microservices. Sau cutover phải dùng cả `docker-compose.yml` và `docker-compose.microservices.yml`; không khởi động consumer monolith trên DB đã cutover.
+Overlay microservice nằm trong `infra/docker-compose.microservices.yml`. Đây là chế độ mở rộng riêng; cần đọc `docs/architecture.md` và xem kỹ script `infra/v16_cutover.py` trước khi chuyển một database đang có dữ liệu.
 
 ## V17 — Collector Assistant (tùy chọn)
-Xem `RELIC_V17_HUONG_DAN.md`. Sau V16 cutover luôn dùng cả hai Compose file; thêm profile `ai` khi đã có OpenAI API key và service token riêng. Mặc định AI tắt, chức năng lọc Catalog vẫn hoạt động. Không reset database.
+Trong chế độ distributed, thêm profile `ai` khi đã có OpenAI API key và service token riêng. Mặc định AI tắt, chức năng lọc Catalog vẫn hoạt động. Cấu hình mẫu nằm trong `infra/.env.example`.
 
 ## V18 — Monitoring (tùy chọn)
 
-Đọc `RELIC_V18_HUONG_DAN.md` trước khi chạy overlay `infra/docker-compose.observability.yml`.
-Sau cutover V16 luôn giữ hai file Compose gốc; V18 thêm file thứ ba. Không reset volume.
+Monitoring được cấu hình trong `infra/docker-compose.observability.yml`; bật overlay này cùng compose chính và không xóa volume PostgreSQL.

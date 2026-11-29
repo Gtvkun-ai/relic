@@ -11,8 +11,10 @@ com.relic
 ├── identity       # V3: account + JWT + RBAC + IdentityContext
 ├── cart           # V4: owner-scoped cart + price snapshot + optimistic lock
 ├── ordering       # V5: atomic checkout + transaction snapshot + order state machine
-├── payment        # boundary đã khai báo, chưa implement
-└── notification   # boundary đã khai báo, chưa implement
+├── payment        # VNPay sandbox, callback/IPN và reconciliation
+├── notification   # event/outbox, in-app notice và Spring Mail
+├── analytics      # event tracking và xu hướng sản phẩm
+└── reporting      # package kỹ thuật JasperReports/PDF
 ```
 
 Spring Modulith chạy ở chế độ `explicitly-annotated`, vì vậy chỉ package có `@ApplicationModule` mới được xem là business module. Các package kỹ thuật như `config` và health endpoint không làm nhiễu module graph.
@@ -133,7 +135,7 @@ release(q)  -> reserved -= q
 commit(q)   -> reserved -= q; on_hand -= q
 ```
 
-V2 chưa tạo reservation entity/token/TTL. Đây là counter-level foundation để chứng minh concurrency đúng trước. Khi Cart/Ordering xuất hiện, reservation identity + expiry sẽ là phase riêng.
+Ở thời điểm V2, Inventory mới quản lý counter và optimistic lock. Ordering sau đó bổ sung reservation gắn với đơn; V9 thêm thời hạn giữ hàng và chính sách hết hạn.
 
 ### Anti-oversell
 
@@ -205,7 +207,9 @@ allowedDependencies = "catalog"
 
 Nó không có quyền phụ thuộc Cart/Ordering/Payment.
 
-## 8. Thứ tự triển khai sau V2
+## 8. Lịch sử roadmap sau V2
+
+Danh sách dưới đây ghi lại thứ tự mở rộng ban đầu; các capability tương ứng đã được triển khai ở những phiên bản tiếp theo.
 
 1. Inventory reservation identity + expiry/TTL ở checkout.
 2. Ordering + price snapshot + state transitions.
@@ -233,7 +237,7 @@ Spring Security Resource Server
         ↓
 IdentityContext (public module contract)
         ↓
-Cart / Ordering ở các phase sau
+Cart được triển khai ở V4 và Ordering ở V5; cả hai dùng IdentityContext làm public contract.
 ```
 
 RBAC hai lớp:

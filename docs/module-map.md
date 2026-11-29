@@ -34,7 +34,7 @@ catalog.CatalogProducts
 catalog.CatalogProducts.ProductReference
 ```
 
-## Hướng tổng thể (Ordering đã implement ở V5; Notification event consumer ở V6; Payment còn dự kiến)
+## Dependency graph của các module nghiệp vụ
 
 ```text
                      ┌──────────────┐
@@ -53,7 +53,7 @@ catalog.CatalogProducts.ProductReference
 └──────────────┘          reserve/commit/event
 ```
 
-Payment vẫn là **hướng dự kiến**. Ordering và Notification đã là module thật; `Notification -> ordering::events` là dependency event contract một chiều. `ModularArchitectureTest` là nguồn sự thật cuối cùng.
+Payment hiện là module thật, xử lý VNPay và đối soát; Notification tiêu thụ event nghiệp vụ để tạo intent gửi email. `Notification -> ordering::events` là dependency event contract một chiều. Analytics và Reporting bổ sung luồng đọc/quan sát; `ModularArchitectureTest` là nguồn kiểm tra dependency cuối cùng.
 
 
 ## V3 identity public surface
@@ -69,7 +69,7 @@ identity
     └── infrastructure
 ```
 
-Cart đã phụ thuộc `identity` public API ở V4; Ordering sẽ làm tương tự ở phase sau. Cả hai không được import `identity.domain.UserAccount` hay repository.
+Cart phụ thuộc `identity` public API từ V4; Ordering cũng dùng cùng public contract từ V5. Cả hai không được import `identity.domain.UserAccount` hay repository.
 
 ## V4 — Cart dependency thật
 
@@ -214,11 +214,11 @@ Cart / Ordering ──▶ CatalogProducts ──▶ PostgreSQL
 - `reporting` là module kỹ thuật thuần, không truy vấn DB; `catalog` và `ordering` được phép dùng public class `ReportPdf`.
 - Ordering chỉ đọc `orders`, `order_items`; metadata Drop/certificate qua `catalog.DropReportCatalog`, không import repository nội bộ Catalog.
 - Certificate PDF chỉ tải bởi CUSTOMER đúng chủ sở hữu, báo cáo toàn hệ thống chỉ ADMIN. REST và broker V12 không đổi.
-- Mẫu JRXML trong `backend/src/main/resources/reports/`. Xem `RELIC_V13_HUONG_DAN.md` để demo và kiểm thử.
+- Mẫu JRXML trong `backend/src/main/resources/reports/`. Quy trình chạy chung nằm trong `QUICKSTART.md`; mô tả kiến trúc ở `docs/architecture.md`.
 
 ## V14 — GraphQL quản trị
 
-GraphQL nằm trong Catalog, chỉ đọc. REST vẫn xử lý checkout, VNPay và thao tác ghi. Xem `RELIC_V14_HUONG_DAN.md`.
+GraphQL nằm trong Catalog, chỉ đọc. REST vẫn xử lý checkout, VNPay và thao tác ghi. Ranh giới module được mô tả trong `docs/architecture.md`.
 
 ## V15 — Kafka Analytics
 
@@ -226,4 +226,4 @@ GraphQL nằm trong Catalog, chỉ đọc. REST vẫn xử lý checkout, VNPay v
 - Ordering phát event trong transaction xác nhận; `ConfirmedUnitsListener` ghi `analytics_outbox` ngay trong transaction, không gọi Kafka.
 - Publisher gửi topic `relic.analytics.v1`, key productId. Consumer group `relic-analytics-v1` ghi `analytics_events` trước khi commit offset. Primary key chống đếm trùng.
 - Dashboard đọc event log thuộc Analytics, không truy vấn bảng Orders hay Catalog trực tiếp. RabbitMQ vẫn xử lý Notice/Email riêng biệt.
-- Xem `RELIC_V15_HUONG_DAN.md` cho giới hạn hiện tại và kiểm thử.
+- Kafka local và các profile ứng dụng được cấu hình trong `infra/docker-compose.yml`; luồng chạy cơ bản nằm trong `QUICKSTART.md`.

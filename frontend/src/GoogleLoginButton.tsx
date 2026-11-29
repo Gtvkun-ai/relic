@@ -24,6 +24,9 @@ type GoogleIdentity = {
 declare global { interface Window { google?: GoogleIdentity } }
 
 let scriptLoading: Promise<void> | null = null
+let initializedClientId: string | null = null
+let currentCredentialHandler: ((credential: string) => void) | null = null
+
 function loadGoogleScript() {
   if (window.google) return Promise.resolve()
   if (!scriptLoading) {
@@ -54,18 +57,29 @@ export default function GoogleLoginButton({
   const [error, setError] = useState('')
 
   useEffect(() => {
+    currentCredentialHandler = onCredential
+    return () => {
+      if (currentCredentialHandler === onCredential) currentCredentialHandler = null
+    }
+  }, [onCredential])
+
+  useEffect(() => {
     if (!clientId || !window.isSecureContext) return
     let live = true
     loadGoogleScript().then(() => {
       if (!live || !window.google || !containerRef.current) return
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        ux_mode: 'popup',
-        auto_select: false,
-        callback: ({ credential }) => {
-          if (live && credential) onCredential(credential)
-        },
-      })
+      // GIS initialization is page-wide; keep its callback pointed at the current React screen.
+      if (initializedClientId !== clientId) {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          ux_mode: 'popup',
+          auto_select: false,
+          callback: ({ credential }) => {
+            if (credential) currentCredentialHandler?.(credential)
+          },
+        })
+        initializedClientId = clientId
+      }
       containerRef.current.replaceChildren()
       window.google.accounts.id.renderButton(containerRef.current, {
         type: 'standard', theme: 'outline', size: 'large',
@@ -73,7 +87,7 @@ export default function GoogleLoginButton({
       })
     }).catch(() => { if (live) setError('Không tải được nút Google. Kiểm tra mạng.') })
     return () => { live = false }
-  }, [clientId, isLinking, onCredential])
+  }, [clientId, isLinking])
 
   if (!clientId) {
     return <p className="auth-hint">Chưa cấu hình Google Client ID hoặc đang tải cấu hình. Xem docs/google-login.md.</p>

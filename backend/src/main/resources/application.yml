@@ -186,6 +186,10 @@ relic:
   ordering:
     expiry-check-delay-ms: ${RELIC_RESERVATION_EXPIRY_INTERVAL_MS:60000}
   payment:
+    vietqr:
+      bank-bin: ${VIETQR_BANK_BIN:}
+      account-number: ${VIETQR_ACCOUNT_NUMBER:}
+      account-name: ${VIETQR_ACCOUNT_NAME:}
     vnpay:
       reconcile-enabled: ${VNPAY_RECONCILE_ENABLED:false}
       query-ip: ${VNPAY_QUERY_IP:127.0.0.1}

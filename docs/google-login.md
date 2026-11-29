@@ -18,9 +18,11 @@
 1. Vào [Google Cloud Console](https://console.cloud.google.com/apis/credentials), chọn/tạo project.
 2. Cấu hình màn hình cấp quyền Google Auth Platform/OAuth consent screen (nếu đang Testing, thêm Gmail cần thử vào danh sách test users theo cấu hình console).
 3. Tạo **OAuth client ID** loại **Web application**.
-4. Ở **Authorized JavaScript origins** thêm chính xác `http://localhost:5173`. Triển khai thật: thêm origin frontend HTTPS tương ứng (ví dụ `https://your-domain.com`).
+4. Ở **Authorized JavaScript origins** thêm chính xác `http://localhost:5173`. Nếu dùng tunnel bạn đã gửi, thêm `https://arrow-soul-forests-kirk.trycloudflare.com`; khi URL `trycloudflare.com` đổi, cập nhật origin tại đây theo URL mới. Triển khai thật: thêm origin frontend HTTPS tương ứng (ví dụ `https://your-domain.com`).
 5. Với GIS JavaScript **popup + callback** đang dùng, không cần điền redirect URI backend. Copy **Client ID** (dạng `....apps.googleusercontent.com`).
 6. Không commit secret, JWT thật, `.env` lên Git. `GOOGLE_CLIENT_ID` là **public client ID**, không phải Client Secret.
+
+Frontend RELIC đọc Client ID từ `GET /api/v1/auth/config`; chỉ cần đặt `GOOGLE_CLIENT_ID` cho backend rồi khởi động lại backend/container. Với Docker, build frontend lại nếu đổi API base URL. Khi frontend và API cùng origin qua Nginx `/api` proxy, để `VITE_API_BASE_URL` trống. Nếu API ở host khác, đặt `VITE_API_BASE_URL` thành URL HTTPS công khai của API và thêm origin frontend vào `RELIC_CORS_ALLOWED_ORIGINS` backend.
 
 ## 2. Cấu hình chạy local Windows PowerShell
 

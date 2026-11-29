@@ -7,6 +7,7 @@ import { AdminCatalogGraphqlPanel } from './AdminCatalogGraphqlPanel'
 import { AdminReportsPanel } from './AdminReportsPanel'
 import { AdminAnalyticsPanel, TrendingPanel, useProductView } from './AnalyticsPanels'
 import { CollectorAssistantPanel } from './CollectorAssistantPanel'
+import VietQrPaymentPanel from './VietQrPaymentPanel'
 import { clearSession, postAuth, readSession, saveSession, sessionExpiresAt, SESSION_EXPIRED, type AccountView, type AuthResult } from './auth'
 import hero from './assets/hero.png'
 import './App.css'
@@ -83,6 +84,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   const [returnRef, setReturnRef] = useState(() => new URLSearchParams(window.location.search).get('txnRef') || '')
   const [returnError, setReturnError] = useState('')
   const [paymentConfigured, setPaymentConfigured] = useState<boolean | null>(null)
+  const [checkoutMethod, setCheckoutMethod] = useState<'VIETQR' | 'VNPAY'>('VIETQR')
   const [stockFresh, setStockFresh] = useState(false)
   const [stockUpdated, setStockUpdated] = useState<number | null>(null)
   const stockSequence = useRef(0)
@@ -264,7 +266,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
     try {
       const order = await protectedApi<OrderView>(base, 'orders/checkout', current, 'POST')
       setReturnRef(''); setOrderId(order.orderId); sessionStorage.setItem(orderKey, order.orderId)
-      setPayment(null); await reloadPrivate(current); navigate('checkout')
+      setPayment(null); setCheckoutMethod('VIETQR'); await reloadPrivate(current); navigate('checkout')
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       if (msg.includes('ORDER_PRICE_CHANGED')) {
@@ -318,6 +320,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   })
   const continueCheckout = (id: string) => {
     setReturnRef(''); setPayment(null); setOrderId(id)
+    setCheckoutMethod('VIETQR')
     sessionStorage.setItem(orderKey, id)
     navigate('checkout')
   }
@@ -404,6 +407,9 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   const orderDetail = page.startsWith('order/') ? orders.find(o => o.orderId === page.slice(6)) : null
   const checkoutOrder = orders.find(o => o.orderId === orderId)
   const currentPayment = !returnRef && payment?.orderId === orderId ? payment : null
+  useEffect(() => {
+    if (currentPayment && currentPayment.status !== 'FAILED') setCheckoutMethod('VNPAY')
+  }, [currentPayment?.txnRef, currentPayment?.status])
   const paymentMeta = paymentStatusMeta(currentPayment?.status)
   const admin = role(auth, 'ADMIN'); const merchant = admin || role(auth, 'MERCHANT')
   const card = (p: CatalogProduct, index: number) => {
@@ -457,14 +463,26 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
       {activeProduct && <section className="section">{heading('ARCHIVE / PRODUCT DETAIL', activeProduct.name)}<div className="detail-layout"><div className="detail-art"><span>◈</span><small>RELIC / LIMITED ARTIFACT</small></div><div className="detail-copy"><p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} — LIMITED EDITION</p><h2>{activeProduct.name}</h2><p>{activeProduct.description}</p><div className="detail-stats"><div><span>TỔNG PHÁT HÀNH</span><b>{activeProduct.editionSize ?? '—'} bản</b></div><div><span>KHẢ DỤNG</span><b>{stockFresh ? activeStock?.available ?? 'Chưa mở' : 'Đang kiểm tra'} bản</b></div></div><div className="detail-price"><strong>{money(activeProduct.price, activeProduct.currency)}</strong><button className="primary-btn" disabled={!stockFresh || !activeStock?.available || busy} onClick={() => addToCart(activeProduct)}>THÊM VÀO GIỎ ↗</button></div><p className="subnote">Đặt hàng sẽ giữ tồn kho tối đa 15 phút nếu bạn chưa bắt đầu thanh toán. Giao dịch VNPay đang chờ được xử lý theo kết quả xác minh IPN.</p></div></div></section>}
       {page === 'cart' && <section className="section narrow">{heading('YOUR SELECTION', 'Giỏ hàng.', 'Kiểm tra vật phẩm trước khi đặt mua.')}{!auth ? empty('Đăng nhập để xem giỏ hàng.') : !cart?.items.length ? empty('Giỏ hàng của bạn hiện đang trống.') : <div className="panel">{cart.items.map(item => <div className="line-item" key={item.productId}><div><h3>{item.name}</h3><small>{money(item.lineTotal, item.currency)}</small></div><div className="quantity"><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity - 1)}>−</button><span>{item.quantity}</span><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity + 1)}>+</button></div><button className="text-btn" onClick={() => changeQuantity(item.productId, 0)}>XÓA</button></div>)}<div className="cart-total"><span>TẠM TÍNH</span><strong>{priceTotal ? money(priceTotal.amount, priceTotal.currency) : '—'}</strong></div><div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}><button className="secondary-btn" disabled={busy} onClick={clearCart}>LÀM TRỐNG GIỎ</button><button className="primary-btn full" disabled={busy} onClick={checkout}>TIẾP TỤC ĐẶT HÀNG →</button></div></div>}</section>}
       {page === 'checkout' && <section className="section narrow checkout-page">
-        {heading('03 / PAYMENT', 'Hoàn tất thanh toán.', 'Đơn hàng đã được tạo và đang giữ chỗ trong 15 phút. Kiểm tra thông tin trước khi chuyển sang VNPay.')}
+        {heading('03 / PAYMENT', 'Hoàn tất thanh toán.', 'Đơn hàng đã được tạo và đang giữ chỗ trong 15 phút. Chọn VNPay hoặc quét mã VietQR.')}
         {!orderId ? empty('Chưa có đơn hàng cần thanh toán.') : <>
           <div className="payment-steps" aria-label="Tiến trình đặt hàng">
             <div className="payment-step complete"><span>01</span><div><strong>GIỎ HÀNG</strong><small>Đã xác nhận</small></div></div>
             <div className="payment-step complete"><span>02</span><div><strong>ĐƠN HÀNG</strong><small>Tạo thành công</small></div></div>
             <div className="payment-step active" aria-current="step"><span>03</span><div><strong>THANH TOÁN</strong><small>Chờ thanh toán</small></div></div>
           </div>
-          <div className="payment-layout">
+          <div className="checkout-method-switch" role="group" aria-label="Chọn phương thức thanh toán">
+            <button type="button" className={checkoutMethod === 'VIETQR' ? 'active' : ''} onClick={() => setCheckoutMethod('VIETQR')} disabled={!!currentPayment && currentPayment.status !== 'FAILED'}>Chuyển khoản VietQR</button>
+            <button type="button" className={checkoutMethod === 'VNPAY' ? 'active' : ''} onClick={() => setCheckoutMethod('VNPAY')}>VNPay Sandbox</button>
+          </div>
+          <p className="checkout-method-note">Chỉ thanh toán bằng một phương thức để tránh chuyển tiền trùng. Chuyển khoản VietQR hiện được quản trị viên xác nhận thủ công.</p>
+          {checkoutMethod === 'VIETQR' ? <VietQrPaymentPanel
+            base={base}
+            auth={auth}
+            orderId={orderId}
+            amount={checkoutOrder?.subtotal}
+            currency={checkoutOrder?.currency}
+            canPay={!!auth && checkoutOrder?.status === 'PENDING_CONFIRMATION' && (!currentPayment || currentPayment.status === 'FAILED')}
+          /> : <div className="payment-layout">
             <div className="panel payment-panel">
               <div className="payment-panel-head"><div><p className="eyebrow">THANH TOÁN AN TOÀN</p><h2>Thanh toán qua VNPay</h2></div><span className="payment-status-badge pending">CHỜ THANH TOÁN</span></div>
               <div className="payment-order-ref"><div><span>MÃ ĐƠN HÀNG</span><code>{orderId}</code></div><button className="secondary-btn" onClick={() => void copyOrderId()}>{copiedOrder ? 'ĐÃ SAO CHÉP' : 'SAO CHÉP'}</button></div>
@@ -476,7 +494,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
               <div className="payment-trust"><span>✓</span><p>Giao dịch thử nghiệm · Tiền tệ VND · Thời hạn thanh toán 15 phút</p></div>
             </div>
             <aside className="payment-aside"><p className="eyebrow">TRƯỚC KHI THANH TOÁN</p><h3>Một bước cuối.</h3><ul><li>Kiểm tra tổng tiền và mã đơn hàng.</li><li>Không đóng cửa sổ khi VNPay đang xử lý.</li><li>Quay lại RELIC để xem trạng thái xác nhận.</li></ul><a href="#/orders">XEM ĐƠN HÀNG CỦA TÔI →</a></aside>
-          </div>
+          </div>}
         </>}
       </section>}
       {page === 'payment' && <section className="section narrow payment-page">

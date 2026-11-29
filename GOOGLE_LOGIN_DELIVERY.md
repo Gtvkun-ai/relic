@@ -6,7 +6,13 @@
 - Database: Flyway `V7__google_login_identities.sql`.
 - Frontend: khu vực Account với nút Google Identity Services, form đăng nhập local để liên kết account, trạng thái đăng nhập/đăng xuất.
 - Tests: `GoogleIdTokenVerifierTest` và `GoogleIdentityPostgresIntegrationTest`.
-- Cấu hình: `GOOGLE_CLIENT_ID` (backend), `VITE_GOOGLE_CLIENT_ID` (frontend).
+- Cấu hình runtime: backend nhận `GOOGLE_CLIENT_ID`; frontend lấy Client ID public từ `GET /api/v1/auth/config`. `VITE_API_BASE_URL` chỉ cần nếu API không được reverse proxy cùng origin.
+
+## Việc còn cần để bật đăng nhập thật
+
+- `infra/.env` hiện chưa có `GOOGLE_CLIENT_ID`, nên nút Google chưa thể xác thực tài khoản thật.
+- Tạo OAuth Client loại **Web application** trong Google Cloud Console; thêm origin frontend đang chạy vào **Authorized JavaScript origins** (nếu còn dùng tunnel đã gửi: `https://arrow-soul-forests-kirk.trycloudflare.com`).
+- Điền Client ID vào `infra/.env` dưới dạng `GOOGLE_CLIENT_ID=<...apps.googleusercontent.com>` rồi khởi động lại backend. Không gửi Client Secret; GIS popup hiện dùng public Client ID và không cần Client Secret.
 
 ## Tình trạng kiểm tra trong môi trường xuất file
 
