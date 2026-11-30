@@ -1795,3 +1795,49 @@ body {
   .product-nav-toggle { padding: 0 5px 0 2px; font-size: 8px; }
 }
 
+.cart-line-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+}
+
+.cart-item-info {
+  min-width: 0;
+}
+
+.cart-line-item .quantity {
+  display: grid;
+  grid-template-columns: 38px minmax(2ch, auto) 38px;
+  min-width: 108px;
+  height: 40px;
+  border-radius: 4px;
+  background: var(--relic-card);
+}
+
+.cart-line-item .quantity button,
+.cart-line-item .quantity span {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.cart-line-item .quantity span {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .cart-line-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+
+  .cart-item-info {
+    grid-column: 1 / -1;
+  }
+
+  .cart-line-item > .text-btn {
+    justify-self: end;
+  }
+}
+
