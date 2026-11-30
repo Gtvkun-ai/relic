@@ -55,4 +55,10 @@ public class OrderingController {
     OrderingModels.OrderView confirm(@PathVariable UUID orderId) {
         return orderingService.confirm(orderId);
     }
+
+    /** Demo-only VietQR confirmation for the signed-in customer who owns the order. */
+    @PostMapping("/{orderId}/confirm-vietqr")
+    OrderingModels.OrderView confirmVietQrPayment(@PathVariable UUID orderId) {
+        return orderingService.confirmVietQrPayment(orderId);
+    }
 }

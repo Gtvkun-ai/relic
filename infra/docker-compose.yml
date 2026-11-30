@@ -135,12 +135,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      # Không depends_on Kafka: broker down không chặn Core khởi động.
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       RELIC_ANALYTICS_ENABLED: ${RELIC_ANALYTICS_ENABLED:-true}
       REDIS_HOST: redis

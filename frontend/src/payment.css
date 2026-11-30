@@ -388,6 +388,192 @@
   margin: 15px 0 0 !important;
 }
 
+/* V23: match checkout and payment feedback to the refreshed RELIC storefront. */
+.payment-steps {
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid #e4dfd3;
+  border-radius: 11px;
+  background: rgba(255, 253, 248, .76);
+}
+
+.payment-step,
+.payment-step + .payment-step {
+  border: 0;
+  border-radius: 7px;
+}
+
+.payment-step span {
+  display: grid;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid #e3dfd5;
+  border-radius: 50%;
+  background: #fffdf8;
+  font-size: 16px;
+}
+
+.payment-step.complete span {
+  border-color: #d1ddcf;
+  background: #e7eee4;
+}
+
+.payment-step.active {
+  background: #edf0e9;
+}
+
+.payment-step.active span {
+  border-color: #263b30;
+  background: #263b30;
+  color: #fffdf8;
+}
+
+.payment-panel {
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(42, 39, 31, .07);
+}
+
+.payment-status-badge {
+  border-radius: 999px;
+}
+
+.payment-aside {
+  position: sticky;
+  top: 112px;
+  padding: 22px 19px;
+  border: 1px solid #e4dfd3;
+  border-radius: 10px;
+  background: rgba(255, 253, 248, .76);
+}
+
+.payment-aside li {
+  border-color: #e8e3d8;
+}
+
+.payment-aside a {
+  display: inline-block;
+  color: #8e563d;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  line-height: 1.8;
+}
+
+.payment-status-card {
+  border-radius: 13px;
+  box-shadow: 0 14px 40px rgba(42, 39, 31, .07);
+}
+
+@media (max-width: 680px) {
+  .payment-steps {
+    gap: 0;
+    padding: 5px;
+  }
+
+  .payment-step + .payment-step {
+    border-radius: 0;
+  }
+
+  .payment-step:last-child {
+    border-radius: 0 0 6px 6px;
+  }
+
+  .payment-aside {
+    position: static;
+  }
+}
+
+/* V24: premium checkout surfaces, with the same forest and copper palette. */
+.checkout-page .page-heading,
+.payment-page .page-heading {
+  margin-bottom: 44px;
+}
+
+.payment-steps {
+  gap: 7px;
+  padding: 8px;
+  border-color: #ded6c7;
+  border-radius: 11px;
+  background: rgba(255, 253, 247, .78);
+}
+
+.payment-step {
+  min-height: 75px;
+  padding: 13px 15px;
+}
+
+.payment-step.active {
+  background: #e9ede5;
+}
+
+.payment-step.active span {
+  border-color: #1c3025;
+  background: #1c3025;
+}
+
+.payment-panel,
+.payment-status-card {
+  border-color: #e1d9ca;
+  border-radius: 13px;
+  box-shadow: 0 20px 54px rgba(38, 37, 29, .09);
+}
+
+.payment-panel-head h2,
+.payment-status-copy h2 {
+  font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+  font-size: 39px;
+  letter-spacing: -.6px;
+}
+
+.payment-total strong {
+  color: #25392c;
+  font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+  font-size: 36px;
+}
+
+.payment-submit {
+  border-color: #1c3025;
+  background: linear-gradient(115deg, #1c3025, #344a39);
+}
+
+.payment-aside {
+  border-color: #ded6c7;
+  border-radius: 11px;
+  background: rgba(255, 253, 247, .84);
+  box-shadow: 0 12px 30px rgba(38, 37, 29, .055);
+}
+
+.payment-aside h3 {
+  color: #25392c;
+  font-size: 34px;
+}
+
+.payment-status-card.success {
+  background: linear-gradient(135deg, #fbfff7, #eaf1e7);
+}
+
+.payment-status-card.pending {
+  background: linear-gradient(135deg, #fffdf7, #f5eddf);
+}
+
+.payment-status-card.failure {
+  background: linear-gradient(135deg, #fffaf8, #f4e2dc);
+}
+
+@media (max-width: 680px) {
+  .payment-steps {
+    gap: 0;
+    padding: 5px;
+  }
+
+  .payment-panel-head h2,
+  .payment-status-copy h2 {
+    font-size: 33px;
+  }
+}
+
 @media (max-width: 680px) {
   .payment-steps {
     grid-template-columns: 1fr;

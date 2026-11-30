@@ -20,7 +20,16 @@ public class LocalInventoryDemoData {
     @EventListener(ApplicationReadyEvent.class)
     public void initialize() {
         var demoSlugs = java.util.Set.of("moon-phase-field-notes", "obsidian-relay-model",
-                "signal-fragment-03", "field-recorder-miniature");
+                "signal-fragment-03", "field-recorder-miniature",
+                "mondo-adventure-time-marceline-bubblegum", "mondo-tmnt-michelangelo-timed-edition",
+                "mondo-gargoyles-goliath-limited-edition", "mondo-galactus-comic-deco",
+                "goofy-powerline-max-figure-set", "xmen-beast-figure-limited",
+                "superman-animated-series-figure", "over-garden-wall-chapter-2-set",
+                "harley-quinn-poison-ivy-figure-set", "batman-two-face-figure-limited",
+                "doctor-doom-soft-vinyl-comic-deco", "ultraman-jirahs-soft-vinyl",
+                "ultraman-soft-vinyl-1966", "godzilla-hedorah-soft-vinyl-set",
+                "adventure-time-poster-timed-edition", "street-fighter-poster",
+                "ultraman-vs-jirahs-poster", "godzilla-minus-one-poster");
         for (var product : catalog.listActiveEditions()) {
             var slug = catalog.findSellableProduct(product.id()).map(com.relic.catalog.CatalogProducts.SellableProduct::slug).orElse("");
             if (!demoSlugs.contains(slug)) continue;

@@ -200,6 +200,30 @@ public class OrderingService implements OrderPayments {
         if (order.isOnlinePaymentStarted()) {
             throw OrderingException.invalidState(orderId, "Online payment can only be confirmed through verified VNPay IPN or reconciliation");
         }
+        return confirmPendingOrder(orderId, order);
+    }
+
+    /**
+     * Đồ án cho phép khách tự xác nhận đã chuyển khoản VietQR. Đây là thao tác demo,
+     * không thay thế đối soát giao dịch ngân hàng và không dùng cho đơn đã gửi sang VNPay.
+     */
+    @Transactional
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public OrderingModels.OrderView confirmVietQrPayment(UUID orderId) {
+        var actor = identityContext.requireCurrentActor();
+        var order = orders.findLockedById(orderId)
+                .filter(candidate -> candidate.getOwnerId().equals(actor.userId()))
+                .orElseThrow(() -> OrderingException.orderNotFound(orderId));
+        if (!"VND".equalsIgnoreCase(order.getCurrency())) {
+            throw OrderingException.invalidState(orderId, "VietQR chỉ hỗ trợ đơn hàng VND");
+        }
+        if (order.isOnlinePaymentStarted()) {
+            throw OrderingException.invalidState(orderId, "Đơn hàng đã bắt đầu thanh toán VNPay");
+        }
+        return confirmPendingOrder(orderId, order);
+    }
+
+    private OrderingModels.OrderView confirmPendingOrder(UUID orderId, Order order) {
         if (order.isUnpaidReservationExpired(Instant.now())) {
             throw OrderingException.invalidState(orderId, "Reservation đã hết hạn; khách cần đặt lại đơn");
         }

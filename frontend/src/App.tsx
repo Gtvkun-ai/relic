@@ -9,11 +9,69 @@ import { AdminAnalyticsPanel, TrendingPanel, useProductView } from './AnalyticsP
 import { CollectorAssistantPanel } from './CollectorAssistantPanel'
 import VietQrPaymentPanel from './VietQrPaymentPanel'
 import { clearSession, postAuth, readSession, saveSession, sessionExpiresAt, SESSION_EXPIRED, type AccountView, type AuthResult } from './auth'
-import hero from './assets/hero.png'
+import hero from './assets/relic-gallery-hero.webp'
+import fieldRecorderArt from './assets/field-recorder.webp'
+import signalFragmentArt from './assets/signal-fragment.webp'
+import obsidianRelayArt from './assets/obsidian-relay.webp'
+import moonFieldNotesArt from './assets/moon-field-notes.webp'
+import ProductNav from './ProductNav'
 import './App.css'
 import './payment.css'
 
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
+const productArtworks = [fieldRecorderArt, signalFragmentArt, obsidianRelayArt, moonFieldNotesArt]
+const mondoImage = (file: string) => `/images/${file}`
+const mondoGallery = (file: string, spinCount = 0, staticCount = 5) => {
+  const dot = file.lastIndexOf('.')
+  const stem = file.slice(0, dot)
+  const ext = file.slice(dot)
+  const spins = Array.from({ length: spinCount }, (_, idx) =>
+    mondoImage(`${stem}-spin-${idx + 1}.gif`)
+  )
+  const secondaries = Array.from({ length: Math.max(0, staticCount - 1) }, (_, idx) =>
+    mondoImage(`${stem}-${idx + 2}${ext}`)
+  )
+  return [mondoImage(file), ...spins, ...secondaries]
+}
+const mondoRef = (file: string, originalPrice: string, spinCount = 0, staticCount = 5) => ({
+  image: mondoImage(file),
+  gallery: mondoGallery(file, spinCount, staticCount),
+  originalPrice,
+})
+
+const referenceProducts: Record<string, { image: string; gallery: string[]; originalPrice: string }> = {
+  'mondo-adventure-time-marceline-bubblegum': mondoRef('mondo-adventure-time.jpg', '$155 USD'),
+  'mondo-tmnt-michelangelo-timed-edition': mondoRef('mondo-tmnt-michelangelo.jpg', '$250 USD'),
+  'mondo-gargoyles-goliath-limited-edition': mondoRef('mondo-gargoyles-goliath.jpg', '$350 USD', 4),
+  'mondo-galactus-comic-deco': mondoRef('mondo-galactus.jpg', '$190 USD', 1),
+  'goofy-powerline-max-figure-set': mondoRef('goofy-figures.jpg', '$160 USD', 4),
+  'xmen-beast-figure-limited': mondoRef('beast-figure.jpg', '$255 USD', 2),
+  'superman-animated-series-figure': mondoRef('superman-figure.jpg', '$235 USD', 2),
+  'over-garden-wall-chapter-2-set': mondoRef('garden-wall-figures.jpg', '$120 USD', 1),
+  'harley-quinn-poison-ivy-figure-set': mondoRef('harley-ivy-set.jpg', '$150 USD', 4),
+  'batman-two-face-figure-limited': mondoRef('two-face-figure.jpg', '$235 USD', 1),
+  'doctor-doom-soft-vinyl-comic-deco': mondoRef('doom-vinyl.jpg', '$185 USD'),
+  'ultraman-jirahs-soft-vinyl': mondoRef('jirahs-vinyl.jpg', '$190 USD'),
+  'ultraman-soft-vinyl-1966': mondoRef('ultraman-1966-vinyl.jpg', '$120 USD'),
+  'godzilla-hedorah-soft-vinyl-set': mondoRef('godzilla-hedorah-set.jpg', '$250 USD', 2),
+  'adventure-time-poster-timed-edition': mondoRef('adventure-time-poster.png', '$65 USD'),
+  'street-fighter-poster': mondoRef('street-fighter-poster.png', '$90 USD'),
+  'ultraman-vs-jirahs-poster': mondoRef('ultraman-jirahs-poster.png', '$90 USD'),
+  'godzilla-minus-one-poster': mondoRef('godzilla-minus-one-poster.png', '$90 USD'),
+}
+
+const localArtworkBySlug: Record<string, string> = {
+  'field-recorder-miniature': fieldRecorderArt,
+  'signal-fragment-03': signalFragmentArt,
+  'obsidian-relay-model': obsidianRelayArt,
+  'moon-phase-field-notes': moonFieldNotesArt,
+}
+const artworkFor = (product: CatalogProduct, index: number) => referenceProducts[product.slug]?.image ?? localArtworkBySlug[product.slug] ?? productArtworks[index % productArtworks.length]
+const galleryFor = (product: CatalogProduct, index: number) => referenceProducts[product.slug]?.gallery ?? [artworkFor(product, index)]
+const artworkForCollection = (slug: string, index: number, products: CatalogProduct[]) => {
+  const firstProduct = products.find(product => product.collection?.slug === slug)
+  return firstProduct ? artworkFor(firstProduct, index) : productArtworks[index % productArtworks.length]
+}
 const money = (n: number, currency = 'VND') => new Intl.NumberFormat('vi-VN', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n)
 const navigate = (path: string) => { window.location.hash = '#/' + path.replace(/^\/+/, '') }
 function getPage() { const hash = window.location.hash.replace(/^#\/?/, ''); return hash || 'home' }
@@ -65,6 +123,12 @@ function App() {
 }
 function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth: (value: AuthResult | null) => void; expired: boolean }) {
   const [page, setPage] = useState(getPage)
+  const shopRoute = page === 'catalog' || page.startsWith('catalog/')
+  const navIsActive = (route: 'home' | 'catalog' | 'collections' | 'drops') => {
+    if (route === 'catalog') return shopRoute || page.startsWith('product/')
+    if (route === 'collections') return page === 'collections' || page.startsWith('collection/')
+    return page === route
+  }
   const [googleClientId, setGoogleClientId] = useState('')
   const [googleConfigError, setGoogleConfigError] = useState(false)
   useEffect(() => {
@@ -94,8 +158,8 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   const [catalogPage, setCatalogPage] = useState(0)
   const [catalogRevision, setCatalogRevision] = useState(0)
   const [catalogResult, setCatalogResult] = useState<{key: string; data: CatalogPage | null; error: boolean} | null>(null)
-  const catalogRoute = page === 'catalog' || page.startsWith('collection/')
-  const collectionSlug = page.startsWith('collection/') ? page.slice(11) : undefined
+  const catalogRoute = shopRoute || page.startsWith('collection/')
+  const collectionSlug = catalogRoute && page.includes('/') ? page.split('/')[1] : undefined
   const catalogKey = JSON.stringify([page, search, catalogPage, catalogRevision])
   const displayedCatalog = catalogRoute && catalogResult?.key === catalogKey ? catalogResult : null
   useEffect(() => {
@@ -411,22 +475,26 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
     if (currentPayment && currentPayment.status !== 'FAILED') setCheckoutMethod('VNPAY')
   }, [currentPayment?.txnRef, currentPayment?.status])
   const paymentMeta = paymentStatusMeta(currentPayment?.status)
+  const activeReferenceProduct = activeProduct ? referenceProducts[activeProduct.slug] : undefined
   const admin = role(auth, 'ADMIN'); const merchant = admin || role(auth, 'MERCHANT')
   const card = (p: CatalogProduct, index: number) => {
     const stock = stocks[p.id]
+    const referenceProduct = referenceProducts[p.slug]
+    const posterProduct = p.collection?.slug === 'poster-editions'
     return <article className="product-tile" key={p.id}>
       <a href={`#/product/${p.slug}`} className={`product-art product-art-${index % 4}`}>
-        <span className="art-symbol">{['◒', '✧', '◈', '⌁'][index % 4]}</span>
-        <span className="art-edition">RELIC / {String(index + 1).padStart(3, '0')}</span>
+        <img className={`art-image${posterProduct ? ' art-image-poster' : ''}`} src={artworkFor(p, index)} alt="" aria-hidden="true" loading={index < 2 ? 'eager' : 'lazy'} />
+        <span className="art-open" aria-hidden="true">↗</span>
+        {!referenceProduct && <span className="art-edition">{`RELIC / ${String(index + 1).padStart(3, '0')}`}</span>}
       </a>
-      <div className="product-meta"><span>{p.collection?.name || 'RELIC ARCHIVE'}</span><span>ED. {p.editionSize ?? '—'}</span></div>
+      {!referenceProduct && <div className="product-meta"><span>{p.collection?.name || 'RELIC ARCHIVE'}</span><span>ED. {p.editionSize ?? '—'}</span></div>}
       <h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3>
-      <p>{p.description}</p>
+      {!referenceProduct && <p>{p.description}</p>}
       <div className="product-purchase"><strong>{money(p.price, p.currency)}</strong>
         <button disabled={busy || !stockFresh || (stock ? stock.available <= 0 : true)} onClick={() => addToCart(p)}>
-          {!stockFresh ? 'ĐANG KIỂM TRA KHO' : !stock ? 'CHƯA MỞ BÁN' : stock.available <= 0 ? 'SOLD OUT' : 'THÊM VÀO GIỎ ↗'}
+          {!stockFresh ? 'ĐANG KIỂM TRA KHO' : !stock ? 'CHƯA MỞ BÁN' : stock.available <= 0 ? 'SOLD OUT' : 'THÊM VÀO GIỎ HÀNG ↗'}
         </button>
-      </div><small>{!stockFresh ? 'Chưa xác minh tồn kho' : stock ? `Còn ${stock.available}/${p.editionSize ?? stock.onHand} bản` : 'Chưa có tồn kho'}</small>
+      </div><small>{referenceProduct ? !stockFresh ? 'Đang xác minh kho demo' : stock ? `Còn ${stock.available}/${p.editionSize ?? stock.onHand} bản demo` : 'Kho demo chưa mở' : !stockFresh ? 'Chưa xác minh tồn kho' : stock ? `Còn ${stock.available}/${p.editionSize ?? stock.onHand} bản` : 'Chưa có tồn kho'}</small>
     </article>
   }
   const empty = (text: string) => <div className="empty"><span>✧</span><p>{text}</p><a href="#/catalog">KHÁM PHÁ SẢN PHẨM ↗</a></div>
@@ -436,13 +504,18 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
     <div className="announcement">THE ARCHIVE IS OPEN — MỖI VẬT PHẨM ĐỀU CÓ CÂU CHUYỆN RIÊNG</div>
     <header className="site-header">
       <a className="brand" href="#/home">RELIC<span>✳</span><small>COLLECTIBLE EDITIONS</small></a>
-      <nav aria-label="Điều hướng chính"><a href="#/home">Trang chủ</a><a href="#/catalog">Sản phẩm</a><a href="#/collections">Bộ sưu tập</a><a href="#/drops">Limited Drops</a></nav>
+      <nav aria-label="Điều hướng chính">
+        <a href="#/home" className={navIsActive('home') ? 'is-active' : undefined} aria-current={navIsActive('home') ? 'page' : undefined}>Trang chủ</a>
+        <ProductNav key={page} page={page} active={navIsActive('catalog')} collections={collections} />
+        <a href="#/collections" className={navIsActive('collections') ? 'is-active' : undefined} aria-current={navIsActive('collections') ? 'page' : undefined}>Bộ sưu tập</a>
+        <a href="#/drops" className={navIsActive('drops') ? 'is-active' : undefined} aria-current={navIsActive('drops') ? 'page' : undefined}>Limited Drops</a>
+      </nav>
       <div className="header-actions">{auth && role(auth, 'CUSTOMER') && <NoticeLink key={auth.account.id} auth={auth}/>}<a href="#/orders">Đơn hàng</a><a href="#/cart">Giỏ hàng <b>{cart?.totalQuantity ?? 0}</b></a><a href="#/account">{auth ? 'Tài khoản' : 'Đăng nhập'}</a></div>
     </header>
     <main className="main-content">
       {expired && !auth && <div role="status" className="flash failure">Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.</div>}
       {googleConfigError && (page === 'login' || page === 'register' || page === 'account') && <p role="status">Chưa tải được cấu hình Google. Có thể đăng nhập bằng mật khẩu hoặc làm mới trang.</p>}
-      {['home','catalog','admin/inventory'].includes(page) || page.startsWith('product/') || page.startsWith('collection/') ? <div className="stock-status" role="status">{stockFresh && stockUpdated ? `Tồn kho cập nhật lúc ${new Date(stockUpdated).toLocaleTimeString('vi-VN')} (tự làm mới mỗi 5 giây)` : 'Đang kiểm tra tồn kho / kết nối tạm gián đoạn.'} <button className="text-btn" onClick={() => window.dispatchEvent(new Event('relic-stock-refresh'))}>Làm mới ↻</button></div> : null}
+      {catalogRoute || ['home','admin/inventory'].includes(page) || page.startsWith('product/') ? <div className="stock-status" role="status">{stockFresh && stockUpdated ? `Tồn kho cập nhật lúc ${new Date(stockUpdated).toLocaleTimeString('vi-VN')} (tự làm mới mỗi 5 giây)` : 'Đang kiểm tra tồn kho / kết nối tạm gián đoạn.'} <button className="text-btn" onClick={() => window.dispatchEvent(new Event('relic-stock-refresh'))}>Làm mới ↻</button></div> : null}
       {message && <div role="status" className="flash success">{message}<button onClick={() => setMessage('')}>×</button></div>}
       {error && <div role="alert" className="flash failure">{error}<button onClick={() => setError('')}>×</button></div>}
       {page === 'home' && <>
@@ -453,14 +526,14 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
         <CollectorAssistantPanel key={auth?.account.id ?? 'guest'} auth={auth}/>
         <section className="editorial"><span className="oversized-mark">✳</span><div><p className="eyebrow">THE RELIC PHILOSOPHY</p><h2>Một bộ sưu tập.<br/>Một số lượng hữu hạn.<br/><em>Một câu chuyện.</em></h2><p>RELIC hướng đến trải nghiệm sở hữu có giá trị lâu dài thay vì mua sắm đại trà. Chúng tôi công khai số lượng phát hành và số hàng còn có thể đặt mua.</p><a href="#/drops">TÌM HIỂU LIMITED EDITIONS ↗</a></div></section>
       </>}
-      {catalogRoute && <section className="section">{page === 'catalog' ? heading('THE EDITION SHOP', 'Khám phá vật phẩm.', 'Các bản phát hành giới hạn của RELIC.') : heading('CURATED COLLECTION', collections.find(c => c.slug === collectionSlug)?.name || 'Bộ sưu tập')}
+      {catalogRoute && <section className="section">{shopRoute ? heading('THE EDITION SHOP', 'Khám phá vật phẩm.', 'Các bản phát hành giới hạn của RELIC.') : heading('CURATED COLLECTION', collections.find(c => c.slug === collectionSlug)?.name || 'Bộ sưu tập')}
         <div className="catalog-toolbar"><input aria-label="Tìm sản phẩm" placeholder="Tìm tên, câu chuyện sản phẩm..." value={search} maxLength={100} onChange={e => {setSearch(e.target.value);setCatalogPage(0)}}/><span>{displayedCatalog?.data?.totalItems ?? '—'} VẬT PHẨM</span></div>
         {!displayedCatalog ? <p role="status">Đang tải sản phẩm…</p> : displayedCatalog.error ? <p role="alert">Không tải được Catalog. <button className="text-btn" onClick={() => setCatalogRevision(r=>r+1)}>Thử lại ↻</button></p> : <><div className="product-grid">{visible.map(card)}</div>{!visible.length && empty('Không tìm thấy vật phẩm phù hợp.')}<div className="admin-actions"><button className="secondary-btn" disabled={catalogPage===0} onClick={()=>setCatalogPage(p=>p-1)}>← Trước</button><span>Trang {displayedCatalog.data?.totalPages ? catalogPage+1 : 0}/{displayedCatalog.data?.totalPages ?? 0}</span><button className="secondary-btn" disabled={displayedCatalog.data?.last !== false} onClick={()=>setCatalogPage(p=>p+1)}>Sau →</button></div></>}
       </section>}
-      {page === 'collections' && <section className="section">{heading('THE RELIC ARCHIVES', 'Những bộ sưu tập.', 'Mỗi chủ đề là một kho lưu trữ ký ức.')}{collections.map((c, i) => <a className={`collection-banner collection-${i % 3}`} href={`#/collection/${c.slug}`} key={c.slug}><span>COLLECTION / 0{i + 1}</span><h2>{c.name}</h2><p>{c.description}</p><strong>KHÁM PHÁ ↗</strong></a>)}</section>}
+      {page === 'collections' && <section className="section">{heading('THE RELIC ARCHIVES', 'Những bộ sưu tập.', 'Mỗi chủ đề là một kho lưu trữ ký ức.')}{collections.map((c, i) => <a className={`collection-banner collection-${i % 3}`} style={{ backgroundImage: `linear-gradient(90deg, rgba(25, 35, 29, .92) 0%, rgba(25, 35, 29, .58) 54%, rgba(25, 35, 29, .08) 100%), url(${artworkForCollection(c.slug, i, products)})` }} href={`#/collection/${c.slug}`} key={c.slug}><span>COLLECTION / 0{i + 1}</span><h2>{c.name}</h2><p>{c.description}</p><strong>KHÁM PHÁ ↗</strong></a>)}</section>}
       {page === 'drops' && <section className="section">{heading('LIMITED / NUMBERED', 'Số lượng là hữu hạn.', 'Thông tin minh bạch về quy mô phát hành, đợt mở bán (Drop) và số hàng còn lại.')}<div className="drop-grid">{drops.length > 0 ? drops.map((d, i) => <div className="drop-row" key={d.id}><span className="drop-num">0{i + 1}</span><div><h3>{d.name}</h3><span>EDITION OF {d.editionSize} • GIỚI HẠN {d.perAccountLimit} BẢN/TÀI KHOẢN</span><p style={{ margin: '0.25rem 0', fontSize: '0.85rem', color: '#888' }}>{d.description}</p><small style={{ color: d.status === 'LIVE' ? '#4caf50' : '#ff9800', fontWeight: 'bold' }}>{d.status === 'LIVE' ? '🟢 ĐANG MỞ BÁN' : d.status === 'SCHEDULED' ? `⏳ MỞ BÁN LÚC: ${new Date(d.opensAt).toLocaleString('vi-VN')}` : 'ĐÃ KẾT THÚC'}</small></div><strong style={{ alignSelf: 'center', padding: '0.25rem 0.5rem', background: 'rgba(255,255,255,0.05)', borderRadius: '4px' }}>{d.status}</strong></div>) : products.filter(p => p.limitedEdition).map((p, i) => <div className="drop-row" key={p.id}><span className="drop-num">0{i + 1}</span><div><h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3><span>EDITION OF {p.editionSize}</span></div><strong>{stocks[p.id] ? `${stocks[p.id].available} BẢN CÒN` : 'CHƯA CÓ HÀNG'}</strong><a href={`#/product/${p.slug}`}>↗</a></div>)}</div></section>}
       {detailSlug && !activeProduct && <section className="section">{detail?.product === null ? empty('Không tìm thấy sản phẩm hoặc không tải được chi tiết.') : <p role="status">Đang tải sản phẩm…</p>}</section>}
-      {activeProduct && <section className="section">{heading('ARCHIVE / PRODUCT DETAIL', activeProduct.name)}<div className="detail-layout"><div className="detail-art"><span>◈</span><small>RELIC / LIMITED ARTIFACT</small></div><div className="detail-copy"><p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} — LIMITED EDITION</p><h2>{activeProduct.name}</h2><p>{activeProduct.description}</p><div className="detail-stats"><div><span>TỔNG PHÁT HÀNH</span><b>{activeProduct.editionSize ?? '—'} bản</b></div><div><span>KHẢ DỤNG</span><b>{stockFresh ? activeStock?.available ?? 'Chưa mở' : 'Đang kiểm tra'} bản</b></div></div><div className="detail-price"><strong>{money(activeProduct.price, activeProduct.currency)}</strong><button className="primary-btn" disabled={!stockFresh || !activeStock?.available || busy} onClick={() => addToCart(activeProduct)}>THÊM VÀO GIỎ ↗</button></div><p className="subnote">Đặt hàng sẽ giữ tồn kho tối đa 15 phút nếu bạn chưa bắt đầu thanh toán. Giao dịch VNPay đang chờ được xử lý theo kết quả xác minh IPN.</p></div></div></section>}
+      {activeProduct && <section className="section">{heading('ARCHIVE / PRODUCT DETAIL', activeProduct.name)}<div className="detail-layout"><ProductDetailGallery key={activeProduct.id} name={activeProduct.name} images={galleryFor(activeProduct, Math.max(0, products.findIndex(p => p.id === activeProduct.id)))} poster={activeProduct.collection?.slug === 'poster-editions'} showArtifactBadge={!activeReferenceProduct} /><div className="detail-copy"><p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} — {activeReferenceProduct ? 'MẪU THAM KHẢO' : 'LIMITED EDITION'}</p><h2>{activeProduct.name}</h2>{!activeReferenceProduct && <p>{activeProduct.description}</p>}<div className="detail-stats"><div><span>{activeReferenceProduct ? 'SỐ LƯỢNG' : 'TỔNG PHÁT HÀNH'}</span><b>{activeReferenceProduct ? '12 bản' : `${activeProduct.editionSize ?? '—'} bản`}</b></div><div><span>{activeReferenceProduct ? 'KHO' : 'KHẢ DỤNG'}</span><b>{stockFresh ? activeStock?.available ?? 'Chưa mở' : 'Đang kiểm tra'} bản</b></div></div><div className="detail-price"><strong>{money(activeProduct.price, activeProduct.currency)}</strong><button className="primary-btn" disabled={!stockFresh || !activeStock?.available || busy} onClick={() => addToCart(activeProduct)}>THÊM VÀO GIỎ HÀNG ↗</button></div>{!activeReferenceProduct && <p className="subnote">Đặt hàng sẽ giữ tồn kho tối đa 15 phút nếu bạn chưa bắt đầu thanh toán. Giao dịch VNPay đang chờ được xử lý theo kết quả xác minh IPN.</p>}</div></div></section>}
       {page === 'cart' && <section className="section narrow">{heading('YOUR SELECTION', 'Giỏ hàng.', 'Kiểm tra vật phẩm trước khi đặt mua.')}{!auth ? empty('Đăng nhập để xem giỏ hàng.') : !cart?.items.length ? empty('Giỏ hàng của bạn hiện đang trống.') : <div className="panel">{cart.items.map(item => <div className="line-item" key={item.productId}><div><h3>{item.name}</h3><small>{money(item.lineTotal, item.currency)}</small></div><div className="quantity"><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity - 1)}>−</button><span>{item.quantity}</span><button disabled={busy} onClick={() => changeQuantity(item.productId, item.quantity + 1)}>+</button></div><button className="text-btn" onClick={() => changeQuantity(item.productId, 0)}>XÓA</button></div>)}<div className="cart-total"><span>TẠM TÍNH</span><strong>{priceTotal ? money(priceTotal.amount, priceTotal.currency) : '—'}</strong></div><div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}><button className="secondary-btn" disabled={busy} onClick={clearCart}>LÀM TRỐNG GIỎ</button><button className="primary-btn full" disabled={busy} onClick={checkout}>TIẾP TỤC ĐẶT HÀNG →</button></div></div>}</section>}
       {page === 'checkout' && <section className="section narrow checkout-page">
         {heading('03 / PAYMENT', 'Hoàn tất thanh toán.', 'Đơn hàng đã được tạo và đang giữ chỗ trong 15 phút. Chọn VNPay hoặc quét mã VietQR.')}
@@ -474,7 +547,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
             <button type="button" className={checkoutMethod === 'VIETQR' ? 'active' : ''} onClick={() => setCheckoutMethod('VIETQR')} disabled={!!currentPayment && currentPayment.status !== 'FAILED'}>Chuyển khoản VietQR</button>
             <button type="button" className={checkoutMethod === 'VNPAY' ? 'active' : ''} onClick={() => setCheckoutMethod('VNPAY')}>VNPay Sandbox</button>
           </div>
-          <p className="checkout-method-note">Chỉ thanh toán bằng một phương thức để tránh chuyển tiền trùng. Chuyển khoản VietQR hiện được quản trị viên xác nhận thủ công.</p>
+        <p className="checkout-method-note">Chỉ thanh toán bằng một phương thức để tránh chuyển tiền trùng. Với luồng VietQR demo, hãy quét mã rồi xác nhận bên dưới sau khi đã chuyển khoản.</p>
           {checkoutMethod === 'VIETQR' ? <VietQrPaymentPanel
             base={base}
             auth={auth}
@@ -482,6 +555,13 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
             amount={checkoutOrder?.subtotal}
             currency={checkoutOrder?.currency}
             canPay={!!auth && checkoutOrder?.status === 'PENDING_CONFIRMATION' && (!currentPayment || currentPayment.status === 'FAILED')}
+            isConfirmed={checkoutOrder?.status === 'CONFIRMED'}
+            onConfirmed={async () => {
+              if (!auth) return
+              await reloadPrivate(auth)
+              setMessage('Đã xác nhận thanh toán VietQR. Đơn hàng đã được xác nhận trong bản demo.')
+              window.dispatchEvent(new Event('relic-stock-refresh'))
+            }}
           /> : <div className="payment-layout">
             <div className="panel payment-panel">
               <div className="payment-panel-head"><div><p className="eyebrow">THANH TOÁN AN TOÀN</p><h2>Thanh toán qua VNPay</h2></div><span className="payment-status-badge pending">CHỜ THANH TOÁN</span></div>
@@ -523,7 +603,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
       {page === 'admin/users' && <section className="section">{heading('BACK OFFICE / USERS', 'Người dùng.')}{!admin ? empty('Chỉ Admin được xem danh sách người dùng.') : <div className="panel data-table">{users.map(u => <div className="line-item" key={u.id}><strong>{u.email}</strong><span>{u.roles.join(', ')}</span><small>{u.status}</small>{!u.roles.includes('MERCHANT') && u.status === 'ACTIVE' && <button className="secondary-btn" disabled={busy} onClick={() => grantMerchant(u.id)}>CẤP MERCHANT</button>}</div>)}</div>}</section>}
       {page === 'admin/inventory' && <section className="section">{heading('BACK OFFICE / INVENTORY', 'Kho hàng giới hạn.')}{!merchant ? empty('Yêu cầu quyền Merchant hoặc Admin.') : <div className="panel data-table">{adminProducts.map(p => <div className="line-item" key={p.id}><div><strong>{p.name}</strong><small>Giới hạn: {p.editionSize ?? '—'} • {p.status}</small></div><span>{!stockFresh ? 'Đang kiểm tra' : stocks[p.id] ? `Còn ${stocks[p.id].available}` : 'Chưa khởi tạo'}</span>{stockFresh && !stocks[p.id] && p.status === 'ACTIVE' && <button className="secondary-btn" disabled={busy || !stockFresh} onClick={() => initStock(p.id, p.editionSize)}>TẠO TỒN KHO</button>}</div>)}</div>}</section>}
       {page === 'admin/products' && <section className="section">{heading('BACK OFFICE / CATALOG', 'Quản lý sản phẩm.')}{!merchant ? empty('Yêu cầu quyền Merchant hoặc Admin.') : <div className="admin-grid"><form className="panel auth-form" onSubmit={createProduct}><h2>Thêm bản giới hạn</h2><label>Tên sản phẩm<input required value={formName} onChange={e => setFormName(e.target.value)}/></label><label>Slug<input required value={formSlug} onChange={e => setFormSlug(e.target.value)}/></label><label>Mô tả<textarea required value={formDescription} onChange={e => setFormDescription(e.target.value)}/></label><label>Giá VND<input type="number" min="0" required value={formPrice} onChange={e => setFormPrice(e.target.value)}/></label><label>Số lượng phát hành<input type="number" min="1" required value={formEdition} onChange={e => setFormEdition(e.target.value)}/></label><label>Bộ sưu tập<select value={formCollection} onChange={e => setFormCollection(e.target.value)}>{collections.map(c => <option value={c.slug} key={c.slug}>{c.name}</option>)}</select></label><button className="primary-btn full" disabled={busy}>TẠO SẢN PHẨM</button></form><div className="panel"><h2>Sản phẩm đã có <button className="text-btn" onClick={refreshAdmin}>↻</button></h2>{adminProducts.map(p => <div className="line-item" key={p.id}><div><b>{p.name}</b><small>{p.status} • {p.editionSize} bản</small></div>{p.status === 'ACTIVE' && <button className="text-btn" disabled={busy} onClick={() => archiveProduct(p.id)}>LƯU TRỮ</button>}</div>)}</div></div>}</section>}
-      {!['home', 'catalog', 'collections', 'drops', 'cart', 'checkout', 'payment', 'orders', 'login', 'register', 'account', 'notices', 'certificates', 'admin/catalog-dashboard', 'admin/analytics', 'admin/reports', 'admin/payments', 'admin/drops', 'admin/orders', 'admin/users', 'admin/inventory', 'admin/products'].includes(page) && !page.startsWith('product/') && !page.startsWith('collection/') && !page.startsWith('order/') && <section className="section">{heading('404 / ARCHIVE', 'Không tìm thấy trang.')}{empty('Đường dẫn này không tồn tại trong RELIC.')}</section>}
+      {!['home', 'catalog', 'collections', 'drops', 'cart', 'checkout', 'payment', 'orders', 'login', 'register', 'account', 'notices', 'certificates', 'admin/catalog-dashboard', 'admin/analytics', 'admin/reports', 'admin/payments', 'admin/drops', 'admin/orders', 'admin/users', 'admin/inventory', 'admin/products'].includes(page) && !page.startsWith('product/') && !catalogRoute && !page.startsWith('order/') && <section className="section">{heading('404 / ARCHIVE', 'Không tìm thấy trang.')}{empty('Đường dẫn này không tồn tại trong RELIC.')}</section>}
     </main>
     <footer className="site-footer"><a className="footer-brand" href="#/home">RELIC ✳</a><p>LIMITED COLLECTIBLES. INFINITE MEMORIES.</p><div><a href="#/catalog">Shop</a><a href="#/drops">Limited Drops</a><a href="#/account">Account</a>{merchant && <a href="#/admin/catalog-dashboard">Catalog Dashboard</a>}{merchant && <a href="#/admin/analytics">Analytics</a>}{merchant && <a href="#/admin/products">Admin Products</a>}{merchant && <a href="#/admin/drops">Drops Admin</a>}{merchant && <a href="#/admin/inventory">Inventory</a>}{merchant && <a href="#/admin/orders">Orders</a>}{admin && <a href="#/admin/users">Users</a>}{admin && <a href="#/admin/reports">Reports</a>}</div><small>API STATUS: {health} · DEMO SANDBOX · © RELIC 2026</small></footer>
   </div>
@@ -556,4 +636,51 @@ function PendingPayments({auth}: {auth: AuthResult}) {
     {error && <p role="alert">{error}</p>}{loading ? <p>Đang tải…</p> : !rows.length ? <p>Không có giao dịch đang chờ.</p> : rows.map(r=><div key={r.txnRef} className="line-item"><div><b>{r.txnRef}</b><small>Đơn {r.orderId} · {new Date(r.createdAt).toLocaleString('vi-VN')}</small><small>QueryDR tiếp theo sớm nhất: {r.nextCheckAt ? new Date(r.nextCheckAt).toLocaleString('vi-VN') : 'Chưa truy vấn'}</small></div><strong>{money(r.amountVnd)}</strong></div>)}
     <div className="admin-actions"><button disabled={loading || page===0} onClick={()=>{setLoading(true);setPage(p=>p-1)}}>Trước</button><span>Trang {page+1}</span><button disabled={loading || rows.length<50} onClick={()=>{setLoading(true);setPage(p=>p+1)}}>Sau</button></div></div>
 }
+function ProductDetailGallery({ name, images, poster, showArtifactBadge }: { name: string; images: string[]; poster: boolean; showArtifactBadge: boolean }) {
+  const [selected, setSelected] = useState(0)
+  const currentSrc = images[selected] ?? images[0]
+  const isSpin = currentSrc.endsWith('.gif')
+  return (
+    <div className="detail-media">
+      <div className={`detail-art${poster ? ' detail-art-poster' : ''}${isSpin ? ' detail-art-gif' : ''}`}>
+        <img src={currentSrc} alt={`${name} — ảnh ${selected + 1}/${images.length}`} />
+        {showArtifactBadge && <small>RELIC / LIMITED ARTIFACT</small>}
+        {images.length > 1 && (
+          <>
+            <button
+              type="button"
+              className="detail-nav detail-nav-prev"
+              aria-label="Ảnh trước"
+              onClick={() => setSelected(i => (i - 1 + images.length) % images.length)}
+            >‹</button>
+            <button
+              type="button"
+              className="detail-nav detail-nav-next"
+              aria-label="Ảnh tiếp theo"
+              onClick={() => setSelected(i => (i + 1) % images.length)}
+            >›</button>
+          </>
+        )}
+      </div>
+      {images.length > 1 && (
+        <div className="detail-thumbs" role="group" aria-label={`Thư viện ảnh ${name}`}>
+          {images.map((src, idx) => (
+            <button
+              key={src}
+              type="button"
+              className={`detail-thumb${poster ? ' detail-thumb-poster' : ''}${idx === selected ? ' is-selected' : ''}`}
+              aria-label={`Xem ảnh ${idx + 1} của ${images.length}`}
+              aria-pressed={idx === selected}
+              onClick={() => setSelected(idx)}
+            >
+              <img src={src} alt="" loading="lazy" />
+              {src.endsWith('.gif') && <span className="detail-thumb-badge" aria-hidden="true">360°</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default App

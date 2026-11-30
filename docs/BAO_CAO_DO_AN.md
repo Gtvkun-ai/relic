@@ -65,7 +65,7 @@ Tài khoản đăng ký mới nhận CUSTOMER. Chỉ ADMIN có API cấp vai tr�
 | Thanh toán online | VNPay Sandbox, ký HMAC-SHA512, IPN, return URL và đối soát giao dịch. |
 | Spring Data JPA | Entity và repository JPA cho catalog, inventory, identity, cart, order, payment, drop và certificate; Flyway quản lý schema. |
 | Spring Email | Spring Mail/JavaMailSender gửi email từ notification intent; Mailpit dùng để nhận email giả lập khi chạy local. |
-| Frontend và backend riêng | Thư mục frontend React/Vite và backend Spring Boot Maven riêng. |
+| Frontend và backend riêng | `frontend/` là project React/TypeScript/Vite; `backend/` là project Spring Boot/Maven. Frontend chỉ gọi REST API, không truy cập database và không chứa secret server. |
 | Khoảng 10 màn hình | Frontend có hơn 20 trạng thái/trang theo route, liệt kê ở mục 6. |
 | Báo cáo đầy đủ | Báo cáo này mô tả yêu cầu, kiến trúc, dữ liệu, luồng nghiệp vụ, triển khai và giới hạn cấu hình. |
 | Source code tổ chức tốt | Backend chia module theo nghiệp vụ, có API/application/domain/infrastructure; có tài liệu kiến trúc và ADR. |
@@ -138,6 +138,8 @@ infra/                    Docker Compose, biến mẫu, monitoring
 docs/                     Kiến trúc, API, ADR và báo cáo
 ~~~
 
+`frontend/` và `backend/` là hai project có dependency, lệnh build và điểm chạy riêng. Frontend được quản lý bằng `frontend/package.json`, Vite và TypeScript; backend được quản lý bằng `backend/pom.xml`, Maven Wrapper và Java 21. Trình duyệt gọi các endpoint `/api/v1/...` qua REST API tại địa chỉ cấu hình bởi `VITE_API_BASE_URL`; frontend không mở kết nối tới PostgreSQL và không nhận thông tin đăng nhập database, JWT secret, VNPay hash secret, SMTP password hay API key. Các credential và tích hợp thanh toán/email do backend quản lý từ biến môi trường. Docker Compose cũng build frontend và backend bằng hai build context riêng. Hướng dẫn chạy từng phần trong ba terminal PowerShell được ghi ở `QUICKSTART.md`; bước backend nạp `infra/.env` vào process hiện tại rồi ánh xạ các cổng Docker sang `localhost`.
+
 ## 5. Thiết kế dữ liệu và nghiệp vụ
 
 ### 5.1. Nhóm dữ liệu
@@ -190,15 +192,26 @@ Collector Assistant gửi sở thích cùng danh sách ứng viên catalog tới
 
 ## 6. Giao diện
 
-Frontend có hơn 20 trang/trạng thái route. Các trang chính gồm:
+### Đối chiếu yêu cầu 7: tối thiểu 10 màn hình
 
-| Khu vực | Màn hình |
-|---|---|
-| Cửa hàng | Trang chủ, danh mục sản phẩm, chi tiết sản phẩm, bộ sưu tập, limited drops. |
-| Khách hàng | Đăng nhập, đăng ký, tài khoản, giỏ hàng, checkout, trạng thái thanh toán, lịch sử đơn, chi tiết đơn, thông báo, chứng nhận. |
-| Quản trị/merchant | Quản lý sản phẩm, tồn kho, đơn hàng, người dùng, drops, đối soát VNPay, báo cáo, catalog dashboard, analytics. |
+Frontend dùng hash route trong `frontend/src/App.tsx`. Có 25 mẫu route: 6 route cửa hàng, 10 route khách hàng, 6 route dành cho Merchant/Admin và 3 route chỉ dành cho Admin. Các route có tham số như sản phẩm, bộ sưu tập và đơn hàng đại diện cho nhiều màn hình nội dung khác nhau.
 
-Thiết kế dùng tông màu trung tính, chữ tiêu đề serif và các khối nội dung có khoảng trắng rõ ràng để phù hợp chủ đề lưu trữ vật phẩm. Giao diện có bố cục đáp ứng cho màn hình nhỏ và trạng thái thông báo cho luồng đăng nhập/thanh toán.
+| Khu vực | Route | Truy cập |
+|---|---|---|
+| Cửa hàng | `#/home`, `#/catalog`, `#/product/{slug}`, `#/collections`, `#/collection/{slug}`, `#/drops` | Công khai |
+| Khách hàng | `#/login`, `#/register`, `#/account`, `#/cart`, `#/checkout`, `#/payment`, `#/orders`, `#/order/{id}`, `#/notices`, `#/certificates` | Đăng nhập để xem dữ liệu cá nhân/đơn hàng; thông báo và chứng nhận yêu cầu vai trò `CUSTOMER` |
+| Merchant/Admin | `#/admin/products`, `#/admin/inventory`, `#/admin/orders`, `#/admin/drops`, `#/admin/analytics`, `#/admin/catalog-dashboard` | Vai trò `MERCHANT` hoặc `ADMIN` |
+| Admin | `#/admin/users`, `#/admin/payments`, `#/admin/reports` | Vai trò `ADMIN` |
+
+Thiết kế dùng tông màu trung tính, tiêu đề serif và khoảng trắng rộng theo chủ đề lưu trữ vật phẩm. `frontend/src/App.css` có breakpoint 1060 px và 680 px; ở màn hình nhỏ, phần hero và trang chi tiết chuyển thành một cột, lưới sản phẩm thu về một cột. Các trạng thái rỗng và yêu cầu đăng nhập được trình bày ngay trong từng trang.
+
+### Ảnh minh chứng
+
+Đã chụp 16 màn hình desktop ở kích thước 1536 × 816 px và hai ảnh mobile (Home, Catalog) ở viewport giả lập 400 × 648 px. Bộ ảnh gồm Home, Catalog, chi tiết sản phẩm, bộ sưu tập, Limited Drops, Login, Register, Account, Cart, Checkout, Payment, Orders và các trang quản trị. Ảnh được chụp trong phiên khách chưa đăng nhập nên không chứa email hoặc token cá nhân. Vì vậy, ảnh quản trị thể hiện trạng thái chặn quyền; muốn minh họa dữ liệu quản trị sau đăng nhập cần chụp bổ sung bằng tài khoản demo phù hợp.
+
+Lưu ý: bộ ảnh hiện có được chụp trước lần làm mới giao diện V22; ảnh vẫn minh họa route và trạng thái truy cập, nhưng cần chụp lại trước khi nộp nếu muốn ảnh khớp hoàn toàn với màu sắc và thẻ sản phẩm mới.
+
+Danh mục ảnh, route, quyền truy cập và ghi chú trạng thái được liệt kê tại [`docs/ui-evidence/README.md`](ui-evidence/README.md).
 
 ## 7. Bảo mật và cấu hình môi trường
 

@@ -40,7 +40,7 @@ export function TrendingPanel() {
       <button className="secondary-btn" onClick={() => setRefresh(n => n + 1)}>LÀM MỚI</button>
     </div>
     <p className="subnote">Dữ liệu 7 ngày gần nhất. Lượt xem từ tài khoản đăng nhập, tối đa 1 lượt/sản phẩm/ngày. Số lượng bán tính theo đơn đã xác nhận.</p>
-    {!current ? <p role="status">Đang tải bảng xếp hạng…</p> : current.error ? <p role="status">Chưa tải được thống kê. Bạn vẫn có thể mua hàng bình thường.</p> : !current.items.length ? <p>Chưa đủ dữ liệu xếp hạng.</p> : <div className="panel">{current.items.map((item, i) => <div className="line-item" key={item.productId}><div><p className="eyebrow">TOP {i+1}</p><h3><a href={`#/product/${item.slug}`}>{item.name} ↗</a></h3><small>{item.confirmedUnits} bản đã xác nhận · {item.views} lượt xem</small></div>{sort === 'TRENDING' && <strong>{item.score} điểm</strong>}</div>)}</div>}
+    {!current ? <p role="status">Đang tải bảng xếp hạng…</p> : current.error ? <p role="status">Chưa tải được thống kê. Bạn vẫn có thể mua hàng bình thường.</p> : !current.items.length ? <p>Chưa đủ dữ liệu xếp hạng.</p> : <div className="panel trending-ranks">{current.items.map((item, i) => <div className="line-item" key={item.productId}><div><p className="eyebrow">TOP {i+1}</p><h3><a href={`#/product/${item.slug}`}>{item.name} ↗</a></h3><small>{item.confirmedUnits} bản đã xác nhận · {item.views} lượt xem</small></div>{sort === 'TRENDING' && <strong>{item.score} điểm</strong>}</div>)}</div>}
   </section>
 }
 

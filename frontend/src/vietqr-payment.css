@@ -182,6 +182,35 @@
   font-size: 12px;
   line-height: 1.7;
 }
+.vietqr-confirm-button {
+  width: 100%;
+  min-height: 50px;
+  margin-top: 14px;
+  padding: 13px 18px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--vietqr-copper);
+  color: #fffaf4;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .55px;
+  cursor: pointer;
+  transition: background .18s ease, transform .18s ease, opacity .18s ease;
+}
+.vietqr-confirm-button:hover:not(:disabled) { background: #8f3f1f; transform: translateY(-1px); }
+.vietqr-confirm-button:focus-visible { outline: 3px solid #d7a767; outline-offset: 3px; }
+.vietqr-confirm-button:disabled { cursor: wait; opacity: .65; }
+.vietqr-confirmed {
+  margin: 16px 0;
+  padding: 15px 18px;
+  border: 1px solid #b8d5b9;
+  border-radius: 12px;
+  background: #f1f9f0;
+  color: #315c36;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+}
 .vietqr-placeholder,
 .vietqr-error {
   margin: 16px 0;
@@ -193,6 +222,64 @@
   line-height: 1.6;
 }
 .vietqr-error { border-style: solid; border-color: #e5b5a4; background: #fff5f0; color: #88432d; }
+
+/* V24: bring VietQR checkout into the RELIC gallery palette. */
+.checkout-method-switch {
+  border-color: #ded6c7;
+  border-radius: 9px;
+  background: rgba(255, 253, 247, .84);
+}
+
+.checkout-method-switch button {
+  border-radius: 5px;
+}
+
+.checkout-method-switch button.active {
+  border-color: #d2c1a9;
+  background: #fffdf7;
+  color: #344a39;
+  box-shadow: 0 5px 14px rgba(37, 48, 38, .08);
+}
+
+.vietqr-card {
+  --vietqr-ink: #1c3025;
+  --vietqr-copper: #a86442;
+  --vietqr-paper: #fffdf7;
+  border-color: #ded6c7;
+  border-radius: 13px;
+  box-shadow: 0 22px 54px rgba(38, 37, 29, .085);
+}
+
+.vietqr-brand-mark {
+  border-color: #c3aa87;
+  border-radius: 9px;
+}
+
+.vietqr-title {
+  color: #26392c;
+  font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+  font-size: clamp(31px, 4vw, 42px);
+}
+
+.vietqr-image-frame {
+  border-radius: 14px;
+  box-shadow: 0 16px 38px rgba(40, 37, 29, .095);
+}
+
+.vietqr-amount {
+  border-radius: 7px;
+  background: linear-gradient(110deg, #1c3025, #304536);
+}
+
+.vietqr-confirm-button {
+  border-radius: 5px;
+  background: #1c3025;
+  letter-spacing: 1px;
+}
+
+.vietqr-confirm-button:hover:not(:disabled) {
+  background: #a86442;
+}
 
 @media (max-width: 520px) {
   .vietqr-header { align-items: flex-start; flex-wrap: wrap; }

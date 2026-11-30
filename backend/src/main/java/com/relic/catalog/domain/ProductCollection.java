@@ -52,6 +52,15 @@ public class ProductCollection {
         return new ProductCollection(UUID.randomUUID(), slug, name, description, true);
     }
 
+    public void updateDetails(String name, String description) {
+        this.name = requireText(name, "name");
+        this.description = description;
+    }
+
+    public void deactivate() {
+        this.active = false;
+    }
+
     @PrePersist
     void onCreate() {
         var now = Instant.now();

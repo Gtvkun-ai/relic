@@ -29,6 +29,10 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
 
     Optional<Product> findBySlugAndStatus(String slug, ProductStatus status);
 
+    Optional<Product> findBySlug(String slug);
+
+    boolean existsBySlug(String slug);
+
     Optional<Product> findByIdAndStatus(UUID id, ProductStatus status);
 
     // V17: ràng buộc ngân sách, tiền tệ và phiên bản giới hạn ngay tại DB.
