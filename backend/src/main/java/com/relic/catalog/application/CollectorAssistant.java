@@ -48,7 +48,8 @@ public class CollectorAssistant {
             if (token.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32)
                 throw new IllegalArgumentException("RELIC_AI_TOKEN phải có ít nhất 32 byte");
             var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
-            factory.setReadTimeout(Duration.ofSeconds(12));
+            // 14s > TOTAL_BUDGET 13s của ai-service (để ai-service tự fallback trước), < 16s AbortSignal của frontend.
+            factory.setReadTimeout(Duration.ofSeconds(14));
             ai = builder.baseUrl(url).requestFactory(factory).defaultHeader("X-Relic-Service-Token",token).build();
         } else ai = null;
     }

@@ -19,10 +19,11 @@ class AiClientConfig {
     @Bean
     RestClient geminiRestClient(
             @Value("${relic.ai.base-url:https://generativelanguage.googleapis.com/v1beta/openai}") String baseUrl) {
-        // Connect-timeout ~2s, read-timeout mỗi lần gọi ~6s (giống cách backend dựng RestClient).
+        // Connect-timeout ~2s. Read-timeout 10s/call: Gemini 2.5 Flash tiêu thời gian cho
+        // reasoning trước khi trả text nên cần rộng hơn 6s, vẫn nằm trong TOTAL_BUDGET 13s.
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
-        factory.setReadTimeout(Duration.ofSeconds(6));
+        factory.setReadTimeout(Duration.ofSeconds(10));
         // Đảm bảo baseUrl kết thúc bằng "/" để URI tương đối "chat/completions" nối đúng
         // thành .../v1beta/openai/chat/completions (RestClient nối path, không tự chèn "/").
         String normalized = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";

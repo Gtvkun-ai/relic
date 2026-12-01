@@ -17,7 +17,7 @@ import org.springframework.web.client.RestClient;
 class GeminiRankClient {
     // Ngân sách thời gian cho cả chuỗi thử; nhỏ hơn read-timeout 12s của backend→service và
     // AbortSignal.timeout(16000) của frontend, để kịp rơi về FILTER thay vì để backend tự timeout.
-    private static final Duration TOTAL_BUDGET = Duration.ofSeconds(12);
+    private static final Duration TOTAL_BUDGET = Duration.ofSeconds(13);
     // Backoff ngắn cho 5xx trên cùng một key: ~300ms rồi ~800ms (tối đa 2 lần).
     private static final long[] BACKOFF_MS = {300L, 800L};
 
@@ -51,7 +51,10 @@ class GeminiRankClient {
         Map<String, Object> body = Map.of(
                 "model", model,
                 "temperature", 0.1,
-                "max_tokens", 180,
+                // Tắt "thinking" của Gemini 2.5: tác vụ chỉ là chọn vài ID, không cần suy luận sâu.
+                // Có reasoning thì Flash chậm 5-14s và nuốt token; tắt đi còn ~1s, trả text ngay.
+                "reasoning_effort", "none",
+                "max_tokens", 512,
                 "messages", List.of(
                         Map.of("role", "system", "content", systemPrompt),
                         Map.of("role", "user", "content", userPrompt)));
