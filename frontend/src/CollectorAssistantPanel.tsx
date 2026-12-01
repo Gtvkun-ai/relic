@@ -29,8 +29,14 @@ export function CollectorAssistantPanel({ auth }: { auth: AuthResult | null }) {
     finally { setBusy(false) }
   }
   return <section className="section">
-    <div className="section-title"><div><p className="eyebrow">03 / RELIC COLLECTOR ASSISTANT</p><h2>Tìm vật phẩm dành cho bạn.</h2></div></div>
-    {!auth ? <p> <a href="#/account">Đăng nhập</a> để sử dụng trợ lý tư vấn.</p> : <form className="panel collector-form" onSubmit={submit}>
+    <div className="section-title"><div><p className="eyebrow">03 / PRIVATE CONCIERGE</p><h2>Cố vấn sưu tầm riêng.</h2></div></div>
+    {!auth ? <div className="vault-invite-card">
+      <div>
+        <h3>Đặc quyền Thành viên RELIC</h3>
+        <p>Đăng nhập để mở khóa chuyên gia AI tư vấn các ấn bản giới hạn phù hợp với phong cách trưng bày và ngân sách sưu tầm của bạn.</p>
+      </div>
+      <a className="primary-btn" href="#/login">ĐĂNG NHẬP MỞ KHÓA <span>↗</span></a>
+    </div> : <form className="panel collector-form" onSubmit={submit}>
       <label htmlFor="collector-preference">Bạn thích vật phẩm phong cách nào?</label>
       <textarea id="collector-preference" rows={3} maxLength={500} required value={preference} onChange={e => setPreference(e.target.value)} placeholder="Ví dụ: Vật phẩm mặt trăng, tối giản, dùng để trang trí bàn học" />
       <label htmlFor="collector-budget">Ngân sách tối đa (VND, không bắt buộc)</label>

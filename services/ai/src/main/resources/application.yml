@@ -7,11 +7,12 @@ spring:
     name: relic-ai
   ai:
     openai:
-      api-key: ${OPENAI_API_KEY}
+      # Giữ starter OpenAI theo yêu cầu; ChatClient không còn dùng nên để key rỗng vẫn khởi động được.
+      api-key: ${OPENAI_API_KEY:}
       timeout: 8s
       max-retries: 0
       chat:
-        model: ${RELIC_AI_MODEL:gpt-4o-mini}
+        model: ${RELIC_AI_MODEL:gemma-3-27b-it}
         max-tokens: 180
         temperature: 0.1
     retry:
@@ -19,6 +20,10 @@ spring:
 relic:
   ai:
     token: ${RELIC_AI_TOKEN}
+    # Xoay nhiều API key Gemini (phân tách dấu phẩy); trống → fallback OPENAI_API_KEY.
+    keys: ${RELIC_AI_KEYS:}
+    base-url: ${RELIC_AI_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
+    model: ${RELIC_AI_MODEL:gemma-3-27b-it}
 
 # V18: cổng quản trị riêng, không publish qua Nginx/host. Mặc định tắt HTTP management.
 management:

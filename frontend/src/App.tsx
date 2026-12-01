@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { fetchCatalog, type CatalogProduct, type CatalogCollection, type CatalogPage } from './api-catalog'
 import { protectedApi, type CartView, type OrderView, type PaymentStart, type PaymentStatus } from './api-payment'
 import GoogleLoginButton from './GoogleLoginButton'
@@ -265,10 +266,17 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   const [busy, setBusy] = useState(false)
   const [health, setHealth] = useState('...')
   const [copiedOrder, setCopiedOrder] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const paymentReturn = useMemo(() => new URLSearchParams(window.location.search).get('vnpayReturn'), [])
 
   useEffect(() => {
-    const listener = () => { setPage(getPage()); setCatalogPage(0); setSearch('') }
+    const listener = () => {
+      setPage(getPage())
+      setCatalogPage(0)
+      setSearch('')
+      setMobileMenuOpen(false)
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+    }
     addEventListener('hashchange', listener)
     return () => removeEventListener('hashchange', listener)
   }, [])
@@ -622,63 +630,224 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   const paymentMeta = paymentStatusMeta(currentPayment?.status)
   const activeReferenceProduct = activeProduct ? referenceProducts[activeProduct.slug] : undefined
   const admin = role(auth, 'ADMIN'); const merchant = admin || role(auth, 'MERCHANT')
+  const featuredProduct = products[0]
+  const featuredStock = featuredProduct ? stocks[featuredProduct.id] : undefined
   const card = (p: CatalogProduct, index: number) => {
     const stock = stocks[p.id]
     const referenceProduct = referenceProducts[p.slug]
     const posterProduct = p.collection?.slug === 'poster-editions'
+    const totalEd = p.editionSize ?? stock?.onHand ?? 12
+    const avail = stock?.available ?? 0
+    const pct = totalEd > 0 ? Math.max(0, Math.min(100, Math.round((avail / totalEd) * 100))) : 0
+    const soldOut = stockFresh && stock && avail <= 0
+    const lowStock = stockFresh && stock && avail > 0 && avail <= Math.max(3, Math.ceil(totalEd * 0.25))
     return <article className="product-tile" key={p.id}>
       <a href={`#/product/${p.slug}`} className={`product-art product-art-${index % 4}`}>
-        <img className={`art-image${posterProduct ? ' art-image-poster' : ''}`} src={artworkFor(p, index)} alt="" aria-hidden="true" loading={index < 2 ? 'eager' : 'lazy'} />
-        <span className="art-open" aria-hidden="true">↗</span>
-        {!referenceProduct && <span className="art-edition">{`RELIC / ${String(index + 1).padStart(3, '0')}`}</span>}
+        <img className={`art-image${posterProduct ? ' art-image-poster' : ''}`} src={artworkFor(p, index)} alt={p.name} loading={index < 4 ? 'eager' : 'lazy'} />
       </a>
-      {!referenceProduct && <div className="product-meta"><span>{p.collection?.name || 'RELIC ARCHIVE'}</span><span>ED. {p.editionSize ?? '—'}</span></div>}
-      <h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3>
-      {!referenceProduct && <p>{p.description}</p>}
-      <div className="product-purchase"><strong>{money(p.price, p.currency)}</strong>
-        <button disabled={busy || !stockFresh || (stock ? stock.available <= 0 : true)} onClick={() => addToCart(p)}>
-          {!stockFresh ? 'ĐANG KIỂM TRA KHO' : !stock ? 'CHƯA MỞ BÁN' : stock.available <= 0 ? 'SOLD OUT' : 'THÊM VÀO GIỎ HÀNG ↗'}
-        </button>
-      </div><small>{referenceProduct ? !stockFresh ? 'Đang xác minh kho demo' : stock ? `Còn ${stock.available}/${p.editionSize ?? stock.onHand} bản demo` : 'Kho demo chưa mở' : !stockFresh ? 'Chưa xác minh tồn kho' : stock ? `Còn ${stock.available}/${p.editionSize ?? stock.onHand} bản` : 'Chưa có tồn kho'}</small>
+      <div className="product-body">
+        <div className="product-meta">
+          <span>{p.collection?.name || 'PRIVATE ARCHIVE'}</span>
+          <span className="product-lot-tag">{`LOT ${String(index + 1).padStart(2, '0')} · ED. ${totalEd}`}</span>
+        </div>
+        <h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3>
+        {!referenceProduct && p.description && <p className="product-desc">{p.description}</p>}
+        <div className="product-footer">
+          <div className="product-purchase">
+            <strong>{money(p.price, p.currency)}</strong>
+            <button disabled={busy || !stockFresh || (stock ? avail <= 0 : true)} onClick={() => addToCart(p)}>
+              {!stockFresh ? 'ĐANG XÁC MINH' : !stock ? 'CHƯA MỞ' : avail <= 0 ? 'ĐÃ HẾT' : 'SỞ HỮU ↗'}
+            </button>
+          </div>
+          <div className="rarity-meter">
+            <div className="rarity-meter-row">
+              <span className={soldOut ? 'is-soldout' : lowStock ? 'is-low' : undefined}>
+                {!stockFresh ? 'Đang đồng bộ kho' : !stock ? 'Chưa phát hành' : avail <= 0 ? 'Đã hết ấn bản' : `Còn ${avail} / ${totalEd} ấn bản`}
+              </span>
+              {stockFresh && stock && <span>{pct}%</span>}
+            </div>
+            <div className="rarity-bar"><div className="rarity-bar-fill" style={{ width: `${stockFresh && stock ? pct : 0}%` }} /></div>
+          </div>
+        </div>
+      </div>
     </article>
   }
-  const empty = (text: string) => <div className="empty"><span>✧</span><p>{text}</p><a href="#/catalog">KHÁM PHÁ SẢN PHẨM ↗</a></div>
+  const empty = (text: string) => <div className="empty"><span>✧</span><p>{text}</p><a href="#/catalog">KHÁM PHÁ KHO LƯU TRỮ ↗</a></div>
   const heading = (over: string, title: string, desc?: string) => <div className="page-heading"><p className="eyebrow">{over}</p><h1>{title}</h1>{desc && <p>{desc}</p>}</div>
   const priceTotal = cart?.totals?.[0]
+  const showVaultStatus = catalogRoute || ['home', 'admin/inventory'].includes(page) || page.startsWith('product/')
   return <div className="app-shell">
-    <div className="announcement">THE ARCHIVE IS OPEN — MỖI VẬT PHẨM ĐỀU CÓ CÂU CHUYỆN RIÊNG</div>
+    <div className="announcement">
+      <div className="announcement-copy"><strong>PRIVATE VAULT OPEN</strong><span>— ẤN BẢN ĐÁNH SỐ ĐỘC BẢN · CHỨNG NHẬN XÁC THỰC CHÍNH HÃNG</span></div>
+      {showVaultStatus ? (
+        <button type="button" className="vault-live-pill" onClick={() => window.dispatchEvent(new Event('relic-stock-refresh'))} title="Nhấn để làm mới tồn kho ngay">
+          <span className={`vault-live-dot${!stockFresh ? ' is-syncing' : ''}`} aria-hidden="true" />
+          <span>{stockFresh && stockUpdated ? `VAULT LIVE · ${new Date(stockUpdated).toLocaleTimeString('vi-VN')}` : 'ĐANG ĐỒNG BỘ KHO'}</span>
+          <span aria-hidden="true">↻</span>
+        </button>
+      ) : (
+        <span className="vault-live-pill"><span className="vault-live-dot" aria-hidden="true" /><span>RELIC ARCHIVE 2026</span></span>
+      )}
+    </div>
     <header className="site-header">
-      <a className="brand" href="#/home">RELIC<span>✳</span><small>COLLECTIBLE EDITIONS</small></a>
+      <a className="brand" href="#/home">
+        <span className="brand-row">RELIC<span>✳</span></span>
+        <small>PRIVATE COLLECTIBLE VAULT</small>
+      </a>
       <nav aria-label="Điều hướng chính">
         <a href="#/home" className={navIsActive('home') ? 'is-active' : undefined} aria-current={navIsActive('home') ? 'page' : undefined}>Trang chủ</a>
         <ProductNav key={page} page={page} active={navIsActive('catalog')} collections={collections} />
         <a href="#/collections" className={navIsActive('collections') ? 'is-active' : undefined} aria-current={navIsActive('collections') ? 'page' : undefined}>Bộ sưu tập</a>
-        <a href="#/drops" className={navIsActive('drops') ? 'is-active' : undefined} aria-current={navIsActive('drops') ? 'page' : undefined}>Limited Drops</a>
+        <a href="#/drops" className={navIsActive('drops') ? 'is-active' : undefined} aria-current={navIsActive('drops') ? 'page' : undefined}>Đợt phát hành</a>
       </nav>
-      <div className="header-actions">{auth && role(auth, 'CUSTOMER') && <NoticeLink key={auth.account.id} auth={auth}/>}<a href="#/orders">Đơn hàng</a><a href="#/cart">Giỏ hàng <b>{cart?.totalQuantity ?? 0}</b></a><a href="#/account">{auth ? 'Tài khoản' : 'Đăng nhập'}</a></div>
+      <div className="header-actions">
+        {auth && role(auth, 'CUSTOMER') && <span className="header-desktop-only"><NoticeLink key={auth.account.id} auth={auth}/></span>}
+        <a className="header-desktop-only" href="#/orders">Đơn hàng</a>
+        <a className="header-cart-link" href="#/cart">Giỏ <b>{cart?.totalQuantity ?? 0}</b></a>
+        <a className="header-desktop-only" href="#/account">{auth ? 'Tài khoản' : 'Đăng nhập'}</a>
+        <button type="button" className="mobile-menu-btn" aria-label="Mở menu điều hướng" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)}>☰</button>
+      </div>
     </header>
+    {mobileMenuOpen && (
+      <div className="mobile-drawer-backdrop" onClick={() => setMobileMenuOpen(false)}>
+        <aside className="mobile-drawer" aria-label="Menu di động" onClick={e => e.stopPropagation()}>
+          <div className="mobile-drawer-head">
+            <span className="brand" style={{ fontSize: 22 }}><span className="brand-row">RELIC<span>✳</span></span></span>
+            <button type="button" className="mobile-drawer-close" aria-label="Đóng menu" onClick={() => setMobileMenuOpen(false)}>×</button>
+          </div>
+          <div className="mobile-drawer-links">
+            <a href="#/home" className={navIsActive('home') ? 'is-active' : undefined} onClick={() => setMobileMenuOpen(false)}>Trang chủ <span>↗</span></a>
+            <a href="#/catalog" className={navIsActive('catalog') ? 'is-active' : undefined} onClick={() => setMobileMenuOpen(false)}>Kho lưu trữ <span>↗</span></a>
+            <a href="#/collections" className={navIsActive('collections') ? 'is-active' : undefined} onClick={() => setMobileMenuOpen(false)}>Bộ sưu tập <span>↗</span></a>
+            <a href="#/drops" className={navIsActive('drops') ? 'is-active' : undefined} onClick={() => setMobileMenuOpen(false)}>Đợt phát hành <span>↗</span></a>
+            <div className="mobile-drawer-divider" />
+            <a href="#/cart" onClick={() => setMobileMenuOpen(false)}>Giỏ sưu tầm ({cart?.totalQuantity ?? 0}) <span>↗</span></a>
+            <a href="#/orders" onClick={() => setMobileMenuOpen(false)}>Đơn hàng <span>↗</span></a>
+            {auth && role(auth, 'CUSTOMER') && <a href="#/notices" onClick={() => setMobileMenuOpen(false)}>Thông báo <span>↗</span></a>}
+            {auth && role(auth, 'CUSTOMER') && <a href="#/certificates" onClick={() => setMobileMenuOpen(false)}>Chứng nhận <span>↗</span></a>}
+            <a href="#/account" onClick={() => setMobileMenuOpen(false)}>{auth ? 'Tài khoản của tôi' : 'Đăng nhập / Đăng ký'} <span>↗</span></a>
+          </div>
+        </aside>
+      </div>
+    )}
     <main className="main-content">
       {expired && !auth && <div role="status" className="flash failure">Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.</div>}
-      {googleConfigError && (page === 'login' || page === 'register' || page === 'account') && <p role="status">Chưa tải được cấu hình Google. Có thể đăng nhập bằng mật khẩu hoặc làm mới trang.</p>}
-      {catalogRoute || ['home','admin/inventory'].includes(page) || page.startsWith('product/') ? <div className="stock-status" role="status">{stockFresh && stockUpdated ? `Tồn kho cập nhật lúc ${new Date(stockUpdated).toLocaleTimeString('vi-VN')} (tự làm mới mỗi 5 giây)` : 'Đang kiểm tra tồn kho / kết nối tạm gián đoạn.'} <button className="text-btn" onClick={() => window.dispatchEvent(new Event('relic-stock-refresh'))}>Làm mới ↻</button></div> : null}
+      {googleConfigError && (page === 'login' || page === 'register' || page === 'account') && <p role="status" className="section narrow">Chưa tải được cấu hình Google. Có thể đăng nhập bằng mật khẩu hoặc làm mới trang.</p>}
       {message && <div role="status" className="flash success">{message}<button onClick={() => setMessage('')}>×</button></div>}
       {error && <div role="alert" className="flash failure">{error}<button onClick={() => setError('')}>×</button></div>}
       {page === 'home' && <>
-        <section className="hero"><div className="hero-copy"><p className="eyebrow">CURATED. NUMBERED. REMEMBERED.</p><h1>Không chỉ là<br/><em>món quà.</em><br/>Là một dấu ấn.</h1><p>Những vật phẩm lưu niệm và đồ sưu tầm được phát hành với số lượng có hạn — mỗi phiên bản mang một mảnh ký ức riêng.</p><div className="hero-actions"><a className="primary-btn" href="#/catalog">KHÁM PHÁ BỘ SƯU TẬP <span>↗</span></a><a href="#/drops">Xem bản giới hạn →</a></div></div><div className="hero-art"><img src={hero} alt="Bộ sưu tập RELIC"/><div className="hero-stamp">THE COLLECTOR'S<br/>ARCHIVE / 2026</div></div></section>
-        <div className="ticker"><span>✦ SỐ LƯỢNG MINH BẠCH</span><span>✦ PHIÊN BẢN CÓ HẠN</span><span>✦ THANH TOÁN AN TOÀN</span><span>✦ VẬT PHẨM ĐÁNG LƯU GIỮ</span></div>
-        <section className="section"><div className="section-title"><div><p className="eyebrow">01 / SELECTED OBJECTS</p><h2>Đáng để lưu giữ.</h2></div><a href="#/catalog">XEM TẤT CẢ →</a></div><div className="product-grid">{products.slice(0, 4).map(card)}</div></section>
+        <section className="hero">
+          <div className="hero-copy">
+            <p className="eyebrow">CURATED · NUMBERED · AUTHENTICATED</p>
+            <h1>Không chỉ là<br/><em>tuyệt phẩm.</em><br/>Là một di sản.</h1>
+            <p className="hero-lead">Phòng lưu trữ những ấn bản nghệ thuật và vật phẩm sưu tầm cực hiếm — phát hành giới hạn, công khai tồn kho theo thời gian thực và cấp chứng chỉ xác thực độc bản.</p>
+            <div className="hero-actions">
+              <a className="primary-btn" href="#/catalog">VÀO KHO LƯU TRỮ <span>↗</span></a>
+              <a className="hero-secondary-link" href="#/drops">Lịch phát hành giới hạn →</a>
+            </div>
+            <div className="hero-metrics">
+              <div><span>KHO HIỆN CÓ</span><strong>{products.length || 18} Ấn bản</strong></div>
+              <div><span>CHỨNG THỰC</span><strong>Serial PDF</strong></div>
+              <div><span>PHÁT HÀNH</span><strong>Giới hạn</strong></div>
+            </div>
+          </div>
+          <div className="hero-art">
+            <div className="hero-art-top">
+              <span className="hero-lot-badge">✦ FEATURED LOT 001</span>
+              <span className="hero-lot-edition">{featuredProduct ? `EDITION OF ${featuredProduct.editionSize ?? 12}` : 'ARCHIVE 2026'}</span>
+            </div>
+            <div className="hero-showcase-frame">
+              <a className={`hero-showcase-mat${featuredProduct?.collection?.slug === 'poster-editions' ? ' is-poster' : ''}`} href={featuredProduct ? `#/product/${featuredProduct.slug}` : '#/catalog'}>
+                <img src={featuredProduct ? artworkFor(featuredProduct, 0) : hero} alt={featuredProduct?.name ?? 'Bộ sưu tập RELIC'} />
+              </a>
+            </div>
+            <div className="hero-art-caption">
+              <div>
+                <small>{featuredProduct?.collection?.name || 'PRIVATE VAULT'}</small>
+                <strong>{featuredProduct?.name || 'The Collector’s Archive'}</strong>
+              </div>
+              {featuredProduct && (
+                <div className="hero-art-price">
+                  <span>{money(featuredProduct.price, featuredProduct.currency)}</span>
+                  <a href={`#/product/${featuredProduct.slug}`}>{featuredStock ? `CÒN ${featuredStock.available} BẢN · XEM HỒ SƠ ↗` : 'XEM HỒ SƠ ↗'}</a>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+        <div className="ticker">
+          <span>✦ SỐ LƯỢNG CÔNG KHAI</span>
+          <span>✦ ẤN BẢN ĐÁNH SỐ ĐỘC BẢN</span>
+          <span>✦ CHỨNG CHỈ COA KÈM SERIAL</span>
+          <span>✦ NIÊM PHONG CHUẨN LƯU TRỮ</span>
+        </div>
+        <section className="section">
+          <div className="section-title">
+            <div><p className="eyebrow">01 / SELECTED LOTS</p><h2>Tuyển chọn từ Kho lưu trữ.</h2></div>
+            <a href="#/catalog">XEM TOÀN BỘ KHO →</a>
+          </div>
+          <div className="product-grid">{products.slice(0, 4).map(card)}</div>
+        </section>
         <TrendingPanel/>
         <CollectorAssistantPanel key={auth?.account.id ?? 'guest'} auth={auth}/>
-        <section className="editorial"><span className="oversized-mark">✳</span><div><p className="eyebrow">THE RELIC PHILOSOPHY</p><h2>Một bộ sưu tập.<br/>Một số lượng hữu hạn.<br/><em>Một câu chuyện.</em></h2><p>RELIC hướng đến trải nghiệm sở hữu có giá trị lâu dài thay vì mua sắm đại trà. Chúng tôi công khai số lượng phát hành và số hàng còn có thể đặt mua.</p><a href="#/drops">TÌM HIỂU LIMITED EDITIONS ↗</a></div></section>
+        <section className="editorial">
+          <span className="oversized-mark" aria-hidden="true">✳</span>
+          <div>
+            <p className="eyebrow">THE RELIC MANIFESTO</p>
+            <h2>Một bộ sưu tập.<br/>Số lượng hữu hạn.<br/><em>Giá trị vĩnh cửu.</em></h2>
+            <p>RELIC được sinh ra dành cho những nhà sưu tầm thực thụ — nơi mỗi ấn bản đều được định danh rõ ràng, minh bạch số lượng phát hành và đi kèm chứng nhận xác thực độc bản theo từng serial.</p>
+            <a href="#/drops">KHÁM PHÁ LỊCH PHÁT HÀNH GIỚI HẠN ↗</a>
+          </div>
+        </section>
       </>}
-      {catalogRoute && <section className="section">{shopRoute ? heading('THE EDITION SHOP', 'Khám phá vật phẩm.', 'Các bản phát hành giới hạn của RELIC.') : heading('CURATED COLLECTION', collections.find(c => c.slug === collectionSlug)?.name || 'Bộ sưu tập')}
-        <div className="catalog-toolbar"><input aria-label="Tìm sản phẩm" placeholder="Tìm tên, câu chuyện sản phẩm..." value={search} maxLength={100} onChange={e => {setSearch(e.target.value);setCatalogPage(0)}}/><span>{displayedCatalog?.data?.totalItems ?? '—'} VẬT PHẨM</span></div>
-        {!displayedCatalog ? <p role="status">Đang tải sản phẩm…</p> : displayedCatalog.error ? <p role="alert">Không tải được Catalog. <button className="text-btn" onClick={() => setCatalogRevision(r=>r+1)}>Thử lại ↻</button></p> : <><div className="product-grid">{visible.map(card)}</div>{!visible.length && empty('Không tìm thấy vật phẩm phù hợp.')}<div className="admin-actions"><button className="secondary-btn" disabled={catalogPage===0} onClick={()=>setCatalogPage(p=>p-1)}>← Trước</button><span>Trang {displayedCatalog.data?.totalPages ? catalogPage+1 : 0}/{displayedCatalog.data?.totalPages ?? 0}</span><button className="secondary-btn" disabled={displayedCatalog.data?.last !== false} onClick={()=>setCatalogPage(p=>p+1)}>Sau →</button></div></>}
+      {catalogRoute && <section className="section">{shopRoute ? heading('THE EDITION VAULT', 'Kho lưu trữ vật phẩm.', 'Toàn bộ ấn bản nghệ thuật và đồ sưu tầm giới hạn hiện đang mở tại RELIC.') : heading('CURATED COLLECTION', collections.find(c => c.slug === collectionSlug)?.name || 'Bộ sưu tập')}
+        <div className="catalog-toolbar"><input aria-label="Tìm sản phẩm" placeholder="Tìm tên tác phẩm, nghệ sĩ, chủ đề..." value={search} maxLength={100} onChange={e => {setSearch(e.target.value);setCatalogPage(0)}}/><span>{displayedCatalog?.data?.totalItems ?? '—'} ẤN BẢN</span></div>
+        {collections.length > 0 && (
+          <div className="catalog-filters" role="navigation" aria-label="Lọc theo bộ sưu tập">
+            <a href="#/catalog" className={`catalog-filter-pill${!collectionSlug ? ' is-active' : ''}`}>Tất cả</a>
+            {collections.map(c => (
+              <a key={c.slug} href={`#/catalog/${c.slug}`} className={`catalog-filter-pill${collectionSlug === c.slug ? ' is-active' : ''}`}>{c.name}</a>
+            ))}
+          </div>
+        )}
+        {!displayedCatalog ? <p role="status" className="subnote">Đang mở kho lưu trữ…</p> : displayedCatalog.error ? <p role="alert">Không tải được Catalog. <button className="text-btn" onClick={() => setCatalogRevision(r=>r+1)}>Thử lại ↻</button></p> : <><div className="product-grid">{visible.map(card)}</div>{!visible.length && empty('Không tìm thấy ấn bản phù hợp.')}<div className="admin-actions"><button className="secondary-btn" disabled={catalogPage===0} onClick={()=>setCatalogPage(p=>p-1)}>← Trước</button><span className="subnote">Trang {displayedCatalog.data?.totalPages ? catalogPage+1 : 0} / {displayedCatalog.data?.totalPages ?? 0}</span><button className="secondary-btn" disabled={displayedCatalog.data?.last !== false} onClick={()=>setCatalogPage(p=>p+1)}>Sau →</button></div></>}
       </section>}
-      {page === 'collections' && <section className="section">{heading('THE RELIC ARCHIVES', 'Những bộ sưu tập.', 'Mỗi chủ đề là một kho lưu trữ ký ức.')}{collections.map((c, i) => <a className={`collection-banner collection-${i % 3}`} style={{ backgroundImage: `linear-gradient(90deg, rgba(25, 35, 29, .92) 0%, rgba(25, 35, 29, .58) 54%, rgba(25, 35, 29, .08) 100%), url(${artworkForCollection(c.slug, i, products)})` }} href={`#/collection/${c.slug}`} key={c.slug}><span>COLLECTION / 0{i + 1}</span><h2>{c.name}</h2><p>{c.description}</p><strong>KHÁM PHÁ ↗</strong></a>)}</section>}
-      {page === 'drops' && <section className="section">{heading('LIMITED / NUMBERED', 'Số lượng là hữu hạn.', 'Thông tin minh bạch về quy mô phát hành, đợt mở bán (Drop) và số hàng còn lại.')}<div className="drop-grid">{drops.length > 0 ? drops.map((d, i) => <div className="drop-row" key={d.id}><span className="drop-num">0{i + 1}</span><div><h3>{d.name}</h3><span>EDITION OF {d.editionSize} • GIỚI HẠN {d.perAccountLimit} BẢN/TÀI KHOẢN</span><p style={{ margin: '0.25rem 0', fontSize: '0.85rem', color: '#888' }}>{d.description}</p><small style={{ color: d.status === 'LIVE' ? '#4caf50' : '#ff9800', fontWeight: 'bold' }}>{d.status === 'LIVE' ? '🟢 ĐANG MỞ BÁN' : d.status === 'SCHEDULED' ? `⏳ MỞ BÁN LÚC: ${new Date(d.opensAt).toLocaleString('vi-VN')}` : 'ĐÃ KẾT THÚC'}</small></div><strong style={{ alignSelf: 'center', padding: '0.25rem 0.5rem', background: 'rgba(255,255,255,0.05)', borderRadius: '4px' }}>{d.status}</strong></div>) : products.filter(p => p.limitedEdition).map((p, i) => <div className="drop-row" key={p.id}><span className="drop-num">0{i + 1}</span><div><h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3><span>EDITION OF {p.editionSize}</span></div><strong>{stocks[p.id] ? `${stocks[p.id].available} BẢN CÒN` : 'CHƯA CÓ HÀNG'}</strong><a href={`#/product/${p.slug}`}>↗</a></div>)}</div></section>}
-      {detailSlug && !activeProduct && <section className="section">{detail?.product === null ? empty('Không tìm thấy sản phẩm hoặc không tải được chi tiết.') : <p role="status">Đang tải sản phẩm…</p>}</section>}
-      {activeProduct && <section className="section">{heading('ARCHIVE / PRODUCT DETAIL', activeProduct.name)}<div className="detail-layout"><ProductDetailGallery key={activeProduct.id} name={activeProduct.name} images={galleryFor(activeProduct, Math.max(0, products.findIndex(p => p.id === activeProduct.id)))} poster={activeProduct.collection?.slug === 'poster-editions'} showArtifactBadge={!activeReferenceProduct} /><div className="detail-copy"><p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} — {activeReferenceProduct ? 'MẪU THAM KHẢO' : 'LIMITED EDITION'}</p><h2>{activeProduct.name}</h2>{!activeReferenceProduct && <p>{activeProduct.description}</p>}<div className="detail-stats"><div><span>{activeReferenceProduct ? 'SỐ LƯỢNG' : 'TỔNG PHÁT HÀNH'}</span><b>{activeReferenceProduct ? '12 bản' : `${activeProduct.editionSize ?? '—'} bản`}</b></div><div><span>{activeReferenceProduct ? 'KHO' : 'KHẢ DỤNG'}</span><b>{stockFresh ? activeStock?.available ?? 'Chưa mở' : 'Đang kiểm tra'} bản</b></div></div><div className="detail-price"><strong>{money(activeProduct.price, activeProduct.currency)}</strong><button className="primary-btn" disabled={!stockFresh || !activeStock?.available || busy} onClick={() => addToCart(activeProduct)}>THÊM VÀO GIỎ HÀNG ↗</button></div>{!activeReferenceProduct && <p className="subnote">Đặt hàng sẽ giữ tồn kho tối đa 15 phút nếu bạn chưa bắt đầu thanh toán. Giao dịch VNPay đang chờ được xử lý theo kết quả xác minh IPN.</p>}</div></div></section>}
+      {page === 'collections' && <section className="section">{heading('THE RELIC ARCHIVES', 'Những bộ sưu tập.', 'Mỗi bộ sưu tập là một chương nghệ thuật được tuyển chọn và lưu trữ riêng biệt.')}{collections.map((c, i) => <a className={`collection-banner collection-${i % 3}`} style={{ backgroundImage: `linear-gradient(95deg, rgba(9, 9, 11, 0.94) 0%, rgba(9, 9, 11, 0.68) 52%, rgba(9, 9, 11, 0.18) 100%), url(${artworkForCollection(c.slug, i, products)})` }} href={`#/collection/${c.slug}`} key={c.slug}><span>ARCHIVE / 0{i + 1}</span><h2>{c.name}</h2><p>{c.description}</p><strong>KHÁM PHÁ ↗</strong></a>)}</section>}
+      {page === 'drops' && <section className="section">{heading('LIMITED / NUMBERED', 'Đợt phát hành giới hạn.', 'Lịch mở bán chính thức, quy mô phát hành và số lượng ấn bản còn lại theo thời gian thực.')}<div className="drop-grid">{drops.length > 0 ? drops.map((d, i) => <div className="drop-row" key={d.id}><span className="drop-num">0{i + 1}</span><div><h3>{d.name}</h3><span>EDITION OF {d.editionSize} · GIỚI HẠN {d.perAccountLimit} BẢN / TÀI KHOẢN</span><p className="drop-desc">{d.description}</p><small className="subnote">{d.status === 'LIVE' ? '● ĐANG MỞ BÁN TRỰC TIẾP' : d.status === 'SCHEDULED' ? `MỞ BÁN LÚC: ${new Date(d.opensAt).toLocaleString('vi-VN')}` : 'ĐÃ KẾT THÚC'}</small></div><strong className={`drop-status-pill${d.status === 'LIVE' ? ' is-live' : ''}`}>{d.status}</strong></div>) : products.filter(p => p.limitedEdition).map((p, i) => <div className="drop-row" key={p.id}><span className="drop-num">0{i + 1}</span><div><h3><a href={`#/product/${p.slug}`}>{p.name}</a></h3><span>EDITION OF {p.editionSize ?? 12} · NUMBERED ARCHIVE</span></div><strong className={`drop-status-pill${stocks[p.id]?.available ? ' is-live' : ''}`}>{stocks[p.id] ? `CÒN ${stocks[p.id].available} BẢN` : 'CHƯA MỞ'}</strong><a href={`#/product/${p.slug}`} aria-label={`Xem ${p.name}`}>↗</a></div>)}</div></section>}
+      {detailSlug && !activeProduct && <section className="section">{detail?.product === null ? empty('Không tìm thấy ấn bản hoặc không tải được hồ sơ.') : <p role="status" className="subnote">Đang mở hồ sơ ấn bản…</p>}</section>}
+      {activeProduct && <section className="section">
+        <a className="detail-back" href="#/catalog">← QUAY LẠI KHO LƯU TRỮ</a>
+        <div className="detail-layout">
+          <ProductDetailGallery key={activeProduct.id} name={activeProduct.name} images={galleryFor(activeProduct, Math.max(0, products.findIndex(p => p.id === activeProduct.id)))} poster={activeProduct.collection?.slug === 'poster-editions'} showArtifactBadge={!activeReferenceProduct} />
+          <div className="detail-copy">
+            <p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} · {activeReferenceProduct ? 'CURATED EDITION' : 'LIMITED EDITION'}</p>
+            <h2>{activeProduct.name}</h2>
+            {!activeReferenceProduct && activeProduct.description && <p>{activeProduct.description}</p>}
+            <div className="detail-stats">
+              <div><span>TỔNG PHÁT HÀNH</span><b>{activeProduct.editionSize ?? 12} ấn bản</b></div>
+              <div><span>KHẢ DỤNG HIỆN TẠI</span><b>{stockFresh ? (activeStock ? `${activeStock.available} bản` : 'Chưa mở') : 'Đang đồng bộ'}</b></div>
+              <div><span>CHỨNG THỰC</span><b>Serial Độc bản</b></div>
+              <div><span>BẢO QUẢN</span><b>Niêm phong Vault</b></div>
+            </div>
+            <div className="detail-price-box">
+              <div className="detail-price">
+                <div>
+                  <span className="detail-price-label">GIÁ SỞ HỮU CHÍNH THỨC</span>
+                  <strong>{money(activeProduct.price, activeProduct.currency)}</strong>
+                </div>
+                <button className="primary-btn" disabled={!stockFresh || !activeStock?.available || busy} onClick={() => addToCart(activeProduct)}>
+                  {!stockFresh ? 'ĐANG XÁC MINH' : !activeStock?.available ? 'ĐÃ HẾT ẤN BẢN' : 'SỞ HỮU NGAY ↗'}
+                </button>
+              </div>
+            </div>
+            <ul className="provenance-list">
+              <li><span>✦</span><div><strong>Bảo chứng nguồn gốc (Certificate of Authenticity):</strong> Tự động cấp chứng nhận PDF kèm mã serial xác thực công khai ngay khi đơn hàng được xác nhận.</div></li>
+              <li><span>✦</span><div><strong>Giữ chỗ độc quyền 15 phút:</strong> Tồn kho được khóa riêng cho bạn ngay khi khởi tạo đơn hàng để tránh tranh chấp ấn bản hiếm.</div></li>
+              <li><span>✦</span><div><strong>Đóng gói chuẩn bảo tàng:</strong> Chống sốc đa lớp, bảo vệ góc tranh và niêm phong nguyên trạng từ phòng lưu trữ RELIC.</div></li>
+            </ul>
+          </div>
+        </div>
+      </section>}
       {page === 'cart' && <section className="section narrow">
         {heading('YOUR SELECTION', 'Giỏ hàng.', 'Kiểm tra vật phẩm trước khi đặt mua.')}
         {!cart?.items.length ? empty('Giỏ hàng của bạn hiện đang trống.') : (
@@ -771,7 +940,28 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
       {page === 'admin/products' && <section className="section">{heading('BACK OFFICE / CATALOG', 'Quản lý sản phẩm.')}{!merchant ? empty('Yêu cầu quyền Merchant hoặc Admin.') : <div className="admin-grid"><form className="panel auth-form" onSubmit={createProduct}><h2>Thêm bản giới hạn</h2><label>Tên sản phẩm<input required value={formName} onChange={e => setFormName(e.target.value)}/></label><label>Slug<input required value={formSlug} onChange={e => setFormSlug(e.target.value)}/></label><label>Mô tả<textarea required value={formDescription} onChange={e => setFormDescription(e.target.value)}/></label><label>Giá VND<input type="number" min="0" required value={formPrice} onChange={e => setFormPrice(e.target.value)}/></label><label>Số lượng phát hành<input type="number" min="1" required value={formEdition} onChange={e => setFormEdition(e.target.value)}/></label><label>Bộ sưu tập<select value={formCollection} onChange={e => setFormCollection(e.target.value)}>{collections.map(c => <option value={c.slug} key={c.slug}>{c.name}</option>)}</select></label><button className="primary-btn full" disabled={busy}>TẠO SẢN PHẨM</button></form><div className="panel"><h2>Sản phẩm đã có <button className="text-btn" onClick={refreshAdmin}>↻</button></h2>{adminProducts.map(p => <div className="line-item" key={p.id}><div><b>{p.name}</b><small>{p.status} • {p.editionSize} bản</small></div>{p.status === 'ACTIVE' && <button className="text-btn" disabled={busy} onClick={() => archiveProduct(p.id)}>LƯU TRỮ</button>}</div>)}</div></div>}</section>}
       {!['home', 'catalog', 'collections', 'drops', 'cart', 'checkout', 'payment', 'orders', 'login', 'register', 'account', 'notices', 'certificates', 'admin/catalog-dashboard', 'admin/analytics', 'admin/reports', 'admin/payments', 'admin/drops', 'admin/orders', 'admin/users', 'admin/inventory', 'admin/products'].includes(page) && !page.startsWith('product/') && !catalogRoute && !page.startsWith('order/') && <section className="section">{heading('404 / ARCHIVE', 'Không tìm thấy trang.')}{empty('Đường dẫn này không tồn tại trong RELIC.')}</section>}
     </main>
-    <footer className="site-footer"><a className="footer-brand" href="#/home">RELIC ✳</a><p>LIMITED COLLECTIBLES. INFINITE MEMORIES.</p><div><a href="#/catalog">Shop</a><a href="#/drops">Limited Drops</a><a href="#/account">Account</a>{merchant && <a href="#/admin/catalog-dashboard">Catalog Dashboard</a>}{merchant && <a href="#/admin/analytics">Analytics</a>}{merchant && <a href="#/admin/products">Admin Products</a>}{merchant && <a href="#/admin/drops">Drops Admin</a>}{merchant && <a href="#/admin/inventory">Inventory</a>}{merchant && <a href="#/admin/orders">Orders</a>}{admin && <a href="#/admin/users">Users</a>}{admin && <a href="#/admin/reports">Reports</a>}</div><small>API STATUS: {health} · DEMO SANDBOX · © RELIC 2026</small></footer>
+    <footer className="site-footer">
+      <a className="footer-brand" href="#/home"><span className="brand-row">RELIC<span>✳</span></span></a>
+      <p>PRIVATE COLLECTIBLE VAULT · NUMBERED EDITIONS</p>
+      <div>
+        <a href="#/catalog">Kho lưu trữ</a>
+        <a href="#/collections">Bộ sưu tập</a>
+        <a href="#/drops">Đợt phát hành</a>
+        <a href="#/account">Tài khoản</a>
+        {merchant && <a href="#/admin/catalog-dashboard">Catalog Dashboard</a>}
+        {merchant && <a href="#/admin/analytics">Analytics</a>}
+        {merchant && <a href="#/admin/products">Admin Products</a>}
+        {merchant && <a href="#/admin/drops">Drops Admin</a>}
+        {merchant && <a href="#/admin/inventory">Inventory</a>}
+        {merchant && <a href="#/admin/orders">Orders</a>}
+        {admin && <a href="#/admin/users">Users</a>}
+        {admin && <a href="#/admin/reports">Reports</a>}
+      </div>
+      <small>
+        <span>● ARCHIVE {health === 'UP' ? 'ONLINE' : health}</span>
+        <span>© RELIC PRIVATE VAULT 2026</span>
+      </small>
+    </footer>
   </div>
 }
 
@@ -804,30 +994,45 @@ function PendingPayments({auth}: {auth: AuthResult}) {
 }
 function ProductDetailGallery({ name, images, poster, showArtifactBadge }: { name: string; images: string[]; poster: boolean; showArtifactBadge: boolean }) {
   const [selected, setSelected] = useState(0)
+  const [zoomed, setZoomed] = useState(false)
   const currentSrc = images[selected] ?? images[0]
   const isSpin = currentSrc.endsWith('.gif')
+  useEffect(() => {
+    if (!zoomed) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setZoomed(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [zoomed])
   return (
     <div className="detail-media">
-      <div className={`detail-art${poster ? ' detail-art-poster' : ''}${isSpin ? ' detail-art-gif' : ''}`}>
+      <div className={`detail-art${poster ? ' detail-art-poster' : ''}${isSpin ? ' detail-art-gif' : ''}`} onClick={() => setZoomed(true)}>
         <img src={currentSrc} alt={`${name} — ảnh ${selected + 1}/${images.length}`} />
         {showArtifactBadge && <small>RELIC / LIMITED ARTIFACT</small>}
+        <span className="detail-zoom-hint" aria-hidden="true">PHÓNG LỚN ⤢</span>
         {images.length > 1 && (
           <>
             <button
               type="button"
               className="detail-nav detail-nav-prev"
               aria-label="Ảnh trước"
-              onClick={() => setSelected(i => (i - 1 + images.length) % images.length)}
+              onClick={e => { e.stopPropagation(); setSelected(i => (i - 1 + images.length) % images.length) }}
             >‹</button>
             <button
               type="button"
               className="detail-nav detail-nav-next"
               aria-label="Ảnh tiếp theo"
-              onClick={() => setSelected(i => (i + 1) % images.length)}
+              onClick={e => { e.stopPropagation(); setSelected(i => (i + 1) % images.length) }}
             >›</button>
           </>
         )}
       </div>
+      {zoomed && createPortal(
+        <div className="lightbox-backdrop" role="dialog" aria-modal="true" aria-label={`Phóng lớn ${name}`} onClick={() => setZoomed(false)}>
+          <button type="button" className="lightbox-close" aria-label="Đóng ảnh phóng lớn" onClick={() => setZoomed(false)}>×</button>
+          <img src={currentSrc} alt={name} onClick={e => e.stopPropagation()} />
+        </div>,
+        document.body
+      )}
       {images.length > 1 && (
         <div className="detail-thumbs" role="group" aria-label={`Thư viện ảnh ${name}`}>
           {images.map((src, idx) => (

@@ -33,14 +33,17 @@ export function TrendingPanel() {
   }, [sort, refresh])
   const current = result?.sort === sort ? result : null
   return <section className="section">
-    <div className="section-title"><div><p className="eyebrow">02 / LIVE FROM THE ARCHIVE</p><h2>Đang được quan tâm.</h2></div><a href="#/catalog">XEM TẤT CẢ →</a></div>
-    <div className="account-actions">
-      <button className={sort === 'BEST_SELLING' ? 'primary-btn' : 'secondary-btn'} aria-pressed={sort === 'BEST_SELLING'} onClick={() => setSort('BEST_SELLING')}>BÁN CHẠY</button>
+    <div className="section-title"><div><p className="eyebrow">02 / ARCHIVE PULSE</p><h2>Đang được săn đón.</h2></div><a href="#/catalog">XEM TẤT CẢ →</a></div>
+    <div className="account-actions" style={{ marginTop: 0, marginBottom: 16 }}>
+      <button className={sort === 'BEST_SELLING' ? 'primary-btn' : 'secondary-btn'} aria-pressed={sort === 'BEST_SELLING'} onClick={() => setSort('BEST_SELLING')}>BÁN CHẠY NHẤT</button>
       <button className={sort === 'TRENDING' ? 'primary-btn' : 'secondary-btn'} aria-pressed={sort === 'TRENDING'} onClick={() => setSort('TRENDING')}>THỊNH HÀNH</button>
-      <button className="secondary-btn" onClick={() => setRefresh(n => n + 1)}>LÀM MỚI</button>
+      <button className="secondary-btn" onClick={() => setRefresh(n => n + 1)}>LÀM MỚI ↻</button>
     </div>
-    <p className="subnote">Dữ liệu 7 ngày gần nhất. Lượt xem từ tài khoản đăng nhập, tối đa 1 lượt/sản phẩm/ngày. Số lượng bán tính theo đơn đã xác nhận.</p>
-    {!current ? <p role="status">Đang tải bảng xếp hạng…</p> : current.error ? <p role="status">Chưa tải được thống kê. Bạn vẫn có thể mua hàng bình thường.</p> : !current.items.length ? <p>Chưa đủ dữ liệu xếp hạng.</p> : <div className="panel trending-ranks">{current.items.map((item, i) => <div className="line-item" key={item.productId}><div><p className="eyebrow">TOP {i+1}</p><h3><a href={`#/product/${item.slug}`}>{item.name} ↗</a></h3><small>{item.confirmedUnits} bản đã xác nhận · {item.views} lượt xem</small></div>{sort === 'TRENDING' && <strong>{item.score} điểm</strong>}</div>)}</div>}
+    <p className="subnote">Ghi nhận trong 7 ngày gần nhất từ các tài khoản sưu tầm đã xác thực.</p>
+    {!current ? <div className="vault-invite-card"><div><h3>Đang tổng hợp dữ liệu phòng lưu trữ…</h3><p>Hệ thống đang đọc bảng xếp hạng các ấn bản được quan tâm nhất tuần qua.</p></div></div>
+      : current.error ? <div className="vault-invite-card"><div><h3>Tạm thời gián đoạn thống kê</h3><p>Bạn vẫn có thể khám phá và đặt mua các ấn bản giới hạn bình thường.</p></div><a className="secondary-btn" href="#/catalog">VÀO KHO LƯU TRỮ ↗</a></div>
+      : !current.items.length ? <div className="vault-invite-card"><div><h3>Bảng xếp hạng đang chờ phiên giao dịch mới</h3><p>Các ấn bản có lượt xem và xác nhận sở hữu cao nhất trong 7 ngày sẽ được vinh danh tại đây.</p></div><a className="secondary-btn" href="#/catalog">KHÁM PHÁ ẤN BẢN ↗</a></div>
+      : <div className="panel trending-ranks">{current.items.map((item, i) => <div className="line-item" key={item.productId}><div><p className="eyebrow">RANK 0{i+1}</p><h3><a href={`#/product/${item.slug}`}>{item.name} ↗</a></h3><small>{item.confirmedUnits} ấn bản đã sở hữu · {item.views} lượt xem</small></div>{sort === 'TRENDING' && <strong>{item.score} điểm</strong>}</div>)}</div>}
   </section>
 }
 

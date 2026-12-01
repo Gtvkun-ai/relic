@@ -116,7 +116,9 @@ services:
     environment:
       PORT: 8083
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      RELIC_AI_MODEL: ${RELIC_AI_MODEL:-gpt-4o-mini}
+      RELIC_AI_KEYS: ${RELIC_AI_KEYS:-}
+      RELIC_AI_BASE_URL: ${RELIC_AI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
+      RELIC_AI_MODEL: ${RELIC_AI_MODEL:-gemma-3-27b-it}
       RELIC_AI_TOKEN: ${RELIC_AI_TOKEN:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8083/health || exit 1"]
