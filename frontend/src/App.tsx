@@ -92,6 +92,85 @@ type AdminProduct = { id: string; slug: string; name: string; status: string; ed
 type UserPage = { items: AccountView[]; totalItems: number }
 type DetailedOrder = OrderView & { items: { productId: string; name: string; quantity: number; lineTotal: number }[]; createdAt: string }
 type Drop = { id: string; slug: string; name: string; description: string; productId: string; editionSize: number; perAccountLimit: number; opensAt: string; closesAt: string; status: string }
+type GuestCartItem = { productId: string; name: string; quantity: number; currency: string; unitPrice: number }
+const GUEST_CART_KEY = 'relic-guest-cart-v1'
+const AUTH_RETURN_KEY = 'relic-auth-return-v1'
+let memoryGuestCart: GuestCartItem[] = []
+
+function readGuestCart(): GuestCartItem[] {
+  try {
+    const raw = sessionStorage.getItem(GUEST_CART_KEY)
+    if (!raw) return memoryGuestCart
+    const value = JSON.parse(raw) as GuestCartItem[]
+    memoryGuestCart = Array.isArray(value) ? value.filter(item =>
+      typeof item?.productId === 'string' && typeof item.name === 'string'
+      && Number.isInteger(item.quantity) && item.quantity > 0
+      && typeof item.currency === 'string' && Number.isFinite(item.unitPrice) && item.unitPrice >= 0
+    ) : []
+    return memoryGuestCart
+  } catch {
+    return memoryGuestCart
+  }
+}
+
+function saveGuestCart(items: GuestCartItem[]) {
+  memoryGuestCart = items
+  try { sessionStorage.setItem(GUEST_CART_KEY, JSON.stringify(items)) }
+  catch { /* The in-memory cart remains usable for this page session. */ }
+}
+
+function guestCartView(items: GuestCartItem[]): CartView {
+  const totals = new Map<string, number>()
+  const cartItems = items.map(item => {
+    const lineTotal = item.unitPrice * item.quantity
+    totals.set(item.currency, (totals.get(item.currency) ?? 0) + lineTotal)
+    return { productId: item.productId, name: item.name, quantity: item.quantity, currency: item.currency, lineTotal }
+  })
+  return {
+    cartId: null,
+    totalQuantity: items.reduce((total, item) => total + item.quantity, 0),
+    items: cartItems,
+    totals: [...totals].map(([currency, amount]) => ({ currency, amount })),
+  }
+}
+
+function combineCartViews(serverCart: CartView, guestItems: GuestCartItem[]): CartView {
+  const items = new Map(serverCart.items.map(item => [item.productId, { ...item }]))
+  for (const guest of guestItems) {
+    const existing = items.get(guest.productId)
+    if (existing) {
+      existing.quantity += guest.quantity
+      existing.lineTotal += guest.unitPrice * guest.quantity
+    } else {
+      items.set(guest.productId, {
+        productId: guest.productId,
+        name: guest.name,
+        quantity: guest.quantity,
+        currency: guest.currency,
+        lineTotal: guest.unitPrice * guest.quantity,
+      })
+    }
+  }
+  const cartItems = [...items.values()]
+  const totals = new Map<string, number>()
+  for (const item of cartItems) totals.set(item.currency, (totals.get(item.currency) ?? 0) + item.lineTotal)
+  return {
+    cartId: serverCart.cartId,
+    totalQuantity: cartItems.reduce((total, item) => total + item.quantity, 0),
+    items: cartItems,
+    totals: [...totals].map(([currency, amount]) => ({ currency, amount })),
+  }
+}
+
+function takeAuthReturnPath(): string | null {
+  try {
+    const path = sessionStorage.getItem(AUTH_RETURN_KEY)
+    sessionStorage.removeItem(AUTH_RETURN_KEY)
+    return path === 'cart' ? path : null
+  } catch {
+    return null
+  }
+}
 
 async function publicJson<T>(path: string): Promise<T> {
   const response = await fetch(`${base}/api/v1/${path}`)
@@ -140,7 +219,8 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   const [collections, setCollections] = useState<CatalogCollection[]>([])
   const [drops, setDrops] = useState<Drop[]>([])
   const [stocks, setStocks] = useState<Record<string, Stock>>({})
-  const [cart, setCart] = useState<CartView | null>(null)
+  const [cart, setCart] = useState<CartView | null>(() => guestCartView(readGuestCart()))
+  const guestMergeInFlight = useRef<Promise<CartView> | null>(null)
   const [orders, setOrders] = useState<DetailedOrder[]>([])
   const [payment, setPayment] = useState<PaymentStatus | null>(null)
   const orderKey = `relic-order:${auth?.account.id ?? 'guest'}`
@@ -218,16 +298,42 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   }, [reloadCatalog])
 
   const reloadPrivate = useCallback(async (current: AuthResult) => {
-    const [cartData, orderData] = await Promise.all([
+    let [cartData, orderData] = await Promise.all([
       protectedApi<CartView>(base, 'cart', current),
       protectedApi<DetailedOrder[]>(base, 'orders', current).catch(() => []),
     ])
+    let pendingGuestItems = readGuestCart()
+    if (pendingGuestItems.length) {
+      if (!guestMergeInFlight.current) {
+        guestMergeInFlight.current = (async () => {
+          let mergedCart = cartData
+          let remaining = readGuestCart()
+          setCart(combineCartViews(mergedCart, remaining))
+          for (const item of remaining) {
+            const existingQuantity = mergedCart.items.find(cartItem => cartItem.productId === item.productId)?.quantity ?? 0
+            if (existingQuantity + item.quantity > 99) {
+              throw new Error(`Không thể gộp giỏ hàng: số lượng ${item.name} vượt quá giới hạn 99 sản phẩm.`)
+            }
+            mergedCart = await protectedApi<CartView>(base, 'cart/items', current, 'POST', {
+              productId: item.productId,
+              quantity: item.quantity,
+            })
+            remaining = remaining.filter(guestItem => guestItem.productId !== item.productId)
+            saveGuestCart(remaining)
+            setCart(combineCartViews(mergedCart, remaining))
+          }
+          return mergedCart
+        })()
+      }
+      try { cartData = await guestMergeInFlight.current }
+      finally { guestMergeInFlight.current = null }
+    }
     setCart(cartData); setOrders(orderData)
   }, [])
 
   useEffect(() => {
-    if (!auth) { setCart(null); setOrders([]); setUsers([]); return }
-    void reloadPrivate(auth).catch(() => {})
+    if (!auth) { setCart(guestCartView(readGuestCart())); setOrders([]); setUsers([]); return }
+    void reloadPrivate(auth).catch(e => setError(e instanceof Error ? e.message : 'Không thể tải giỏ hàng tài khoản.'))
     if (role(auth, 'ADMIN')) {
       void protectedApi<UserPage>(base, 'admin/identity/users', auth).then(d => setUsers(d.items)).catch(() => {})
     }
@@ -293,8 +399,10 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
         setMessage('Đã liên kết tài khoản Google.')
       } else {
         const result = await postAuth<AuthResult>(base, 'google', { idToken })
-        saveSession(result); setAuth(result); setMessage('Đăng nhập Google thành công.')
-        navigate(returnRef ? 'payment' : 'account')
+        saveSession(result); setAuth(result)
+        const returnPath = takeAuthReturnPath()
+        setMessage(returnPath ? 'Đăng nhập thành công. Giỏ hàng của bạn đã được giữ lại.' : 'Đăng nhập Google thành công.')
+        navigate(returnRef ? 'payment' : returnPath ?? 'account')
       }
     })
   }, [auth, returnRef, setAuth])
@@ -304,8 +412,9 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
     void run(async () => {
       const result = await postAuth<AuthResult>(base, mode, { email, password })
       saveSession(result); setAuth(result); setPassword('')
-      setMessage('Đăng nhập RELIC thành công.')
-      navigate(returnRef ? 'payment' : 'account')
+      const returnPath = takeAuthReturnPath()
+      setMessage(returnPath ? 'Đăng nhập thành công. Giỏ hàng của bạn đã được giữ lại.' : 'Đăng nhập RELIC thành công.')
+      navigate(returnRef ? 'payment' : returnPath ?? 'account')
     })
   }
 
@@ -314,19 +423,54 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
     await run(() => fn(auth))
   }
 
-  const addToCart = (product: CatalogProduct) => void withAuth(async current => {
-    setCart(await protectedApi<CartView>(base, 'cart/items', current, 'POST', { productId: product.id, quantity: 1 }))
-    setMessage(`Đã thêm ${product.name} vào giỏ.`)
-  })
-  const changeQuantity = (productId: string, quantity: number) => void withAuth(async current => {
-    const path = `cart/items/${productId}`
-    setCart(await protectedApi<CartView>(base, path, current, quantity <= 0 ? 'DELETE' : 'PUT', quantity <= 0 ? undefined : { quantity }))
-  })
-  const clearCart = () => void withAuth(async current => {
-    setCart(await protectedApi<CartView>(base, 'cart', current, 'DELETE'))
-    setMessage('Đã xóa toàn bộ giỏ hàng.')
-  })
-  const checkout = () => void withAuth(async current => {
+  const addToCart = (product: CatalogProduct) => {
+    if (!auth) {
+      const items = readGuestCart()
+      const existing = items.find(item => item.productId === product.id)
+      const next = existing
+        ? items.map(item => item.productId === product.id ? { ...item, quantity: Math.min(item.quantity + 1, 99) } : item)
+        : [...items, { productId: product.id, name: product.name, quantity: 1, currency: product.currency, unitPrice: product.price }]
+      saveGuestCart(next); setCart(guestCartView(next)); setMessage(`Đã thêm ${product.name} vào giỏ.`)
+      return
+    }
+    void withAuth(async current => {
+      setCart(await protectedApi<CartView>(base, 'cart/items', current, 'POST', { productId: product.id, quantity: 1 }))
+      setMessage(`Đã thêm ${product.name} vào giỏ.`)
+    })
+  }
+  const changeQuantity = (productId: string, quantity: number) => {
+    if (!auth) {
+      const next = quantity <= 0
+        ? readGuestCart().filter(item => item.productId !== productId)
+        : readGuestCart().map(item => item.productId === productId ? { ...item, quantity: Math.min(quantity, 99) } : item)
+      saveGuestCart(next); setCart(guestCartView(next))
+      return
+    }
+    void withAuth(async current => {
+      const path = `cart/items/${productId}`
+      setCart(await protectedApi<CartView>(base, path, current, quantity <= 0 ? 'DELETE' : 'PUT', quantity <= 0 ? undefined : { quantity }))
+    })
+  }
+  const clearCart = () => {
+    if (!auth) {
+      saveGuestCart([]); setCart(guestCartView([]))
+      setMessage('Đã xóa toàn bộ giỏ hàng.')
+      return
+    }
+    void withAuth(async current => {
+      setCart(await protectedApi<CartView>(base, 'cart', current, 'DELETE'))
+      setMessage('Đã xóa toàn bộ giỏ hàng.')
+    })
+  }
+  const checkout = () => {
+    if (!auth) {
+      if (!cart?.items.length) { setMessage('Hãy thêm sản phẩm vào giỏ trước khi đặt hàng.'); navigate('cart'); return }
+      try { sessionStorage.setItem(AUTH_RETURN_KEY, 'cart') } catch { /* The cart remains available in this tab. */ }
+      setMessage('Hãy đăng nhập để tiếp tục đặt hàng. Giỏ hàng của bạn sẽ được giữ lại.')
+      navigate('login')
+      return
+    }
+    void withAuth(async current => {
     try {
       const order = await protectedApi<OrderView>(base, 'orders/checkout', current, 'POST')
       setReturnRef(''); setOrderId(order.orderId); sessionStorage.setItem(orderKey, order.orderId)
@@ -347,6 +491,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
       throw e
     } finally { window.dispatchEvent(new Event('relic-stock-refresh')) }
   })
+  }
   const beginPayment = (targetOrderId = orderId) => void withAuth(async current => {
     if (!targetOrderId) throw new Error('Chưa có đơn hàng để thanh toán')
     let result: PaymentStart
@@ -536,8 +681,9 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
       {activeProduct && <section className="section">{heading('ARCHIVE / PRODUCT DETAIL', activeProduct.name)}<div className="detail-layout"><ProductDetailGallery key={activeProduct.id} name={activeProduct.name} images={galleryFor(activeProduct, Math.max(0, products.findIndex(p => p.id === activeProduct.id)))} poster={activeProduct.collection?.slug === 'poster-editions'} showArtifactBadge={!activeReferenceProduct} /><div className="detail-copy"><p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} — {activeReferenceProduct ? 'MẪU THAM KHẢO' : 'LIMITED EDITION'}</p><h2>{activeProduct.name}</h2>{!activeReferenceProduct && <p>{activeProduct.description}</p>}<div className="detail-stats"><div><span>{activeReferenceProduct ? 'SỐ LƯỢNG' : 'TỔNG PHÁT HÀNH'}</span><b>{activeReferenceProduct ? '12 bản' : `${activeProduct.editionSize ?? '—'} bản`}</b></div><div><span>{activeReferenceProduct ? 'KHO' : 'KHẢ DỤNG'}</span><b>{stockFresh ? activeStock?.available ?? 'Chưa mở' : 'Đang kiểm tra'} bản</b></div></div><div className="detail-price"><strong>{money(activeProduct.price, activeProduct.currency)}</strong><button className="primary-btn" disabled={!stockFresh || !activeStock?.available || busy} onClick={() => addToCart(activeProduct)}>THÊM VÀO GIỎ HÀNG ↗</button></div>{!activeReferenceProduct && <p className="subnote">Đặt hàng sẽ giữ tồn kho tối đa 15 phút nếu bạn chưa bắt đầu thanh toán. Giao dịch VNPay đang chờ được xử lý theo kết quả xác minh IPN.</p>}</div></div></section>}
       {page === 'cart' && <section className="section narrow">
         {heading('YOUR SELECTION', 'Giỏ hàng.', 'Kiểm tra vật phẩm trước khi đặt mua.')}
-        {!auth ? empty('Đăng nhập để xem giỏ hàng.') : !cart?.items.length ? empty('Giỏ hàng của bạn hiện đang trống.') : (
+        {!cart?.items.length ? empty('Giỏ hàng của bạn hiện đang trống.') : (
           <div className="panel">
+            {!auth && <p className="subnote">Bạn có thể thêm sản phẩm vào giỏ mà không cần đăng nhập. Đăng nhập chỉ cần khi tiếp tục đặt hàng.</p>}
             {cart.items.map(item => <div className="line-item cart-line-item" key={item.productId}>
               <div className="cart-item-info"><h3>{item.name}</h3><small>{money(item.lineTotal, item.currency)}</small></div>
               <div className="quantity">
