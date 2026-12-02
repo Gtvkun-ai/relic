@@ -158,6 +158,9 @@ spring:
 
 server:
   port: ${PORT:8080}
+  # Sau reverse proxy TLS (nginx/VPS): tôn trọng X-Forwarded-Proto/Host để backend biết đang
+  # chạy HTTPS, tránh Swagger spec khai http:// gây mixed-content "Failed to fetch".
+  forward-headers-strategy: framework
 
 # OpenAPI / Swagger UI: bật mặc định cho demo, đặt SWAGGER_ENABLED=false trên production để tắt hoàn toàn.
 springdoc:
