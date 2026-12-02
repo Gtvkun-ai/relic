@@ -21,7 +21,27 @@ export async function protectedApi<T>(base: string, path: string, auth: AuthResu
   })
   if (!response.ok) {
     let message = `HTTP ${response.status}`
-    try { const error = await response.json() as { message?: string; code?: string }; message = [error.code, error.message].filter(Boolean).join(": ") || message }
+    try { const error = await response.json() as { message?: string; code?: string }; message = [error.code, error.message].filter(Boolean).join(': ') || message }
+    catch { /* non-JSON error */ }
+    throw new Error(message)
+  }
+  if (response.status === 204) {
+    return undefined as T
+  }
+  return response.json() as Promise<T>
+}
+
+export async function protectedUpload<T>(base: string, path: string, auth: AuthResult, formData: FormData): Promise<T> {
+  const response = await authenticatedFetch(`${base}/api/v1/${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${auth.accessToken}`,
+    },
+    body: formData,
+  })
+  if (!response.ok) {
+    let message = `HTTP ${response.status}`
+    try { const error = await response.json() as { message?: string; code?: string }; message = [error.code, error.message].filter(Boolean).join(': ') || message }
     catch { /* non-JSON error */ }
     throw new Error(message)
   }

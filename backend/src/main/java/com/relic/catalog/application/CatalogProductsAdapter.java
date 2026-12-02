@@ -1,11 +1,16 @@
 package com.relic.catalog.application;
 
 import com.relic.catalog.CatalogProducts;
+import com.relic.catalog.domain.ProductImage;
 import com.relic.catalog.domain.ProductStatus;
+import com.relic.catalog.infrastructure.ProductImageRepository;
 import com.relic.catalog.infrastructure.ProductRepository;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -37,9 +42,11 @@ import java.util.UUID;
 class CatalogProductsAdapter implements CatalogProducts {
 
     private final ProductRepository productRepository;
+    private final ProductImageRepository imageRepository;
 
-    CatalogProductsAdapter(ProductRepository productRepository) {
+    CatalogProductsAdapter(ProductRepository productRepository, ProductImageRepository imageRepository) {
         this.productRepository = productRepository;
+        this.imageRepository = imageRepository;
     }
 
     /**
@@ -56,9 +63,31 @@ class CatalogProductsAdapter implements CatalogProducts {
 
     @Override
     public java.util.List<RankedProduct> findActiveSummaries(java.util.Collection<UUID> ids) {
-        return productRepository.findAllById(ids).stream()
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        var activeProducts = productRepository.findAllById(ids).stream()
                 .filter(product -> product.getStatus() == ProductStatus.ACTIVE)
-                .map(product -> new RankedProduct(product.getId(), product.getSlug(), product.getName())).toList();
+                .toList();
+        Map<UUID, String> primaryImages = primaryImageByProduct(activeProducts.stream().map(p -> p.getId()).toList());
+        return activeProducts.stream()
+                .map(product -> new RankedProduct(
+                        product.getId(),
+                        product.getSlug(),
+                        product.getName(),
+                        primaryImages.get(product.getId())
+                ))
+                .toList();
+    }
+
+    @Override
+    public List<String> findProductImageUrls(UUID productId) {
+        if (productId == null) {
+            return List.of();
+        }
+        return imageRepository.findByProductIdOrderByPrimaryDescSortOrderAscCreatedAtAsc(productId).stream()
+                .map(ProductImage::getImageUrl)
+                .toList();
     }
 
     @Override
@@ -79,12 +108,32 @@ class CatalogProductsAdapter implements CatalogProducts {
     @Override
     public Optional<SellableProduct> findSellableProduct(UUID productId) {
         return productRepository.findByIdAndStatus(productId, ProductStatus.ACTIVE)
-                .map(product -> new SellableProduct(
-                        product.getId(),
-                        product.getSlug(),
-                        product.getName(),
-                        product.getPrice(),
-                        product.getCurrency()
-                ));
+                .map(product -> {
+                    String primaryImage = imageRepository
+                            .findByProductIdOrderByPrimaryDescSortOrderAscCreatedAtAsc(product.getId())
+                            .stream()
+                            .findFirst()
+                            .map(ProductImage::getImageUrl)
+                            .orElse(null);
+                    return new SellableProduct(
+                            product.getId(),
+                            product.getSlug(),
+                            product.getName(),
+                            product.getPrice(),
+                            product.getCurrency(),
+                            primaryImage
+                    );
+                });
+    }
+
+    private Map<UUID, String> primaryImageByProduct(List<UUID> productIds) {
+        if (productIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> result = new LinkedHashMap<>();
+        for (ProductImage image : imageRepository.findByProductIdInOrderByPrimaryDescSortOrderAscCreatedAtAsc(productIds)) {
+            result.putIfAbsent(image.getProductId(), image.getImageUrl());
+        }
+        return result;
     }
 }

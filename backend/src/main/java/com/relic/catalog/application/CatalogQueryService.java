@@ -1,19 +1,29 @@
 package com.relic.catalog.application;
 
 import com.relic.catalog.domain.Product;
+import com.relic.catalog.domain.ProductAttribute;
 import com.relic.catalog.domain.ProductCollection;
+import com.relic.catalog.domain.ProductImage;
 import com.relic.catalog.domain.ProductStatus;
+import com.relic.catalog.infrastructure.ProductAttributeRepository;
 import com.relic.catalog.infrastructure.ProductCollectionRepository;
+import com.relic.catalog.infrastructure.ProductImageRepository;
 import com.relic.catalog.infrastructure.ProductRepository;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import static com.relic.catalog.application.CatalogModels.CatalogPage;
 import static com.relic.catalog.application.CatalogModels.CollectionSummary;
+import static com.relic.catalog.application.CatalogModels.ProductAttributeSummary;
+import static com.relic.catalog.application.CatalogModels.ProductImageSummary;
 import static com.relic.catalog.application.CatalogModels.ProductSummary;
 
 /**
@@ -60,13 +70,19 @@ public class CatalogQueryService {
 
     private final ProductRepository productRepository;
     private final ProductCollectionRepository collectionRepository;
+    private final ProductImageRepository imageRepository;
+    private final ProductAttributeRepository attributeRepository;
 
     public CatalogQueryService(
             ProductRepository productRepository,
-            ProductCollectionRepository collectionRepository
+            ProductCollectionRepository collectionRepository,
+            ProductImageRepository imageRepository,
+            ProductAttributeRepository attributeRepository
     ) {
         this.productRepository = productRepository;
         this.collectionRepository = collectionRepository;
+        this.imageRepository = imageRepository;
+        this.attributeRepository = attributeRepository;
     }
 
     /**
@@ -108,10 +124,22 @@ public class CatalogQueryService {
                 pageable
         );
 
+        // Batch load ảnh + thuộc tính cho cả trang để tránh N+1 query.
+        var pageProducts = result.getContent();
+        var ids = pageProducts.stream().map(Product::getId).toList();
+        var imagesByProduct = groupImages(ids);
+        var attrsByProduct = groupAttributes(ids);
+
         // Chuyển entity -> immutable read model TRƯỚC khi cache.
         // Tuyệt đối không cache Product entity vì entity mang persistence semantics và có thể có lazy association.
         return new CatalogPage(
-                result.getContent().stream().map(this::toSummary).toList(),
+                pageProducts.stream()
+                        .map(p -> toSummary(
+                                p,
+                                imagesByProduct.getOrDefault(p.getId(), List.of()),
+                                attrsByProduct.getOrDefault(p.getId(), List.of())
+                        ))
+                        .toList(),
                 result.getNumber(),
                 result.getSize(),
                 result.getTotalElements(),
@@ -137,7 +165,11 @@ public class CatalogQueryService {
     @Cacheable(cacheNames = CatalogCacheNames.PRODUCT, key = "#p0")
     public ProductSummary findBySlug(String slug) {
         return productRepository.findBySlugAndStatus(slug, ProductStatus.ACTIVE)
-                .map(this::toSummary)
+                .map(product -> toSummary(
+                        product,
+                        imageRepository.findByProductIdOrderByPrimaryDescSortOrderAscCreatedAtAsc(product.getId()),
+                        attributeRepository.findByProductIdOrderBySortOrderAscAttrKeyAsc(product.getId())
+                ))
                 .orElseThrow(() -> new CatalogProductNotFoundException(slug));
     }
 
@@ -162,7 +194,18 @@ public class CatalogQueryService {
      * <p>Giữ mapping trong application service giúp cache value không phụ thuộc JPA entity serializer.
      * Khi cache HIT, toàn bộ object graph cần thiết đã nằm trong {@link ProductSummary}; không cần mở persistence context.</p>
      */
-    private ProductSummary toSummary(Product product) {
+    private ProductSummary toSummary(
+            Product product,
+            List<ProductImage> rawImages,
+            List<ProductAttribute> rawAttributes
+    ) {
+        List<ProductImageSummary> images = rawImages == null ? List.of() : rawImages.stream()
+                .map(img -> new ProductImageSummary(img.getId(), img.getImageUrl(), img.getSortOrder(), img.isPrimary()))
+                .toList();
+        String primaryImageUrl = images.isEmpty() ? null : images.getFirst().imageUrl();
+        List<ProductAttributeSummary> attributes = rawAttributes == null ? List.of() : rawAttributes.stream()
+                .map(attr -> new ProductAttributeSummary(attr.getId(), attr.getAttrKey(), attr.getAttrValue(), attr.getSortOrder()))
+                .toList();
         return new ProductSummary(
                 product.getId(),
                 product.getSlug(),
@@ -173,8 +216,33 @@ public class CatalogQueryService {
                 product.getStatus().name(),
                 product.getCollection() == null ? null : toCollectionSummary(product.getCollection()),
                 product.isLimitedEdition(),
-                product.getEditionSize()
+                product.getEditionSize(),
+                primaryImageUrl,
+                images,
+                attributes
         );
+    }
+
+    private Map<UUID, List<ProductImage>> groupImages(List<UUID> productIds) {
+        if (productIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<ProductImage>> grouped = new LinkedHashMap<>();
+        for (ProductImage img : imageRepository.findByProductIdInOrderByPrimaryDescSortOrderAscCreatedAtAsc(productIds)) {
+            grouped.computeIfAbsent(img.getProductId(), ignored -> new ArrayList<>()).add(img);
+        }
+        return grouped;
+    }
+
+    private Map<UUID, List<ProductAttribute>> groupAttributes(List<UUID> productIds) {
+        if (productIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<ProductAttribute>> grouped = new LinkedHashMap<>();
+        for (ProductAttribute attr : attributeRepository.findByProductIdInOrderBySortOrderAscAttrKeyAsc(productIds)) {
+            grouped.computeIfAbsent(attr.getProductId(), ignored -> new ArrayList<>()).add(attr);
+        }
+        return grouped;
     }
 
     /**

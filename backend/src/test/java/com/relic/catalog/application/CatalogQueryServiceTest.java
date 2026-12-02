@@ -3,7 +3,9 @@ package com.relic.catalog.application;
 import com.relic.catalog.domain.Product;
 import com.relic.catalog.domain.ProductCollection;
 import com.relic.catalog.domain.ProductStatus;
+import com.relic.catalog.infrastructure.ProductAttributeRepository;
 import com.relic.catalog.infrastructure.ProductCollectionRepository;
+import com.relic.catalog.infrastructure.ProductImageRepository;
 import com.relic.catalog.infrastructure.ProductRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -23,7 +25,11 @@ class CatalogQueryServiceTest {
 
     private final ProductRepository productRepository = mock(ProductRepository.class);
     private final ProductCollectionRepository collectionRepository = mock(ProductCollectionRepository.class);
-    private final CatalogQueryService service = new CatalogQueryService(productRepository, collectionRepository);
+    private final ProductImageRepository imageRepository = mock(ProductImageRepository.class);
+    private final ProductAttributeRepository attributeRepository = mock(ProductAttributeRepository.class);
+    private final CatalogQueryService service = new CatalogQueryService(
+            productRepository, collectionRepository, imageRepository, attributeRepository
+    );
 
     @Test
     void returnsOnlyMappedCatalogDataFromRepository() {

@@ -30,15 +30,15 @@ public final class CatalogCacheNames {
 
     /**
      * Cache cho trang search/filter/sort/pagination công khai.
-     * Value contract: {@link CatalogModels.CatalogPage}.
+     * Value contract: {@link CatalogModels.CatalogPage} (v2: thêm images + attributes).
      */
-    public static final String SEARCH = "catalog-search-v1";
+    public static final String SEARCH = "catalog-search-v2";
 
     /**
      * Cache cho chi tiết sản phẩm theo slug.
-     * Value contract: {@link CatalogModels.ProductSummary}.
+     * Value contract: {@link CatalogModels.ProductSummary} (v2: thêm images + attributes).
      */
-    public static final String PRODUCT = "catalog-product-v1";
+    public static final String PRODUCT = "catalog-product-v2";
 
     /**
      * Cache cho toàn bộ collection đang public.

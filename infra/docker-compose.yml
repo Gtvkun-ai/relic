@@ -172,7 +172,10 @@ services:
       VIETQR_ACCOUNT_NAME: ${VIETQR_ACCOUNT_NAME:-LAM HAN DAT}
       RELIC_FRONTEND_URL: ${RELIC_FRONTEND_URL:-http://localhost:5173/}
       RELIC_CORS_ALLOWED_ORIGINS: ${RELIC_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      RELIC_UPLOAD_DIR: ${RELIC_UPLOAD_DIR:-/app/uploads}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+    volumes:
+      - relic-uploads:/app/uploads
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     healthcheck:
@@ -207,3 +210,4 @@ volumes:
   relic-postgres-data:
   relic-rabbitmq-data:
   relic-kafka-data:
+  relic-uploads:

@@ -22,6 +22,9 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @Query(value = "select coalesce(sum(i.quantity),0) from order_items i join orders o on o.id=i.order_id where i.product_id=:productId and o.status in ('PENDING_CONFIRMATION','CONFIRMED')", nativeQuery = true)
     long activeQuantity(@Param("productId") UUID productId);
 
+    @Query(value = "select coalesce(sum(i.quantity),0) from order_items i join orders o on o.id=i.order_id where i.product_id=:productId and o.status = 'CONFIRMED'", nativeQuery = true)
+    long confirmedQuantity(@Param("productId") UUID productId);
+
     @Query(value = "select coalesce(sum(i.quantity),0) from order_items i join orders o on o.id=i.order_id where i.product_id=:productId and o.owner_id=:ownerId and o.status in ('PENDING_CONFIRMATION','CONFIRMED')", nativeQuery = true)
     long activeQuantityForOwner(@Param("productId") UUID productId, @Param("ownerId") UUID ownerId);
 

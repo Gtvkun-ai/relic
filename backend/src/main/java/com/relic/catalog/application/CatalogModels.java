@@ -26,6 +26,14 @@ public final class CatalogModels {
     public record CollectionSummary(String slug, String name, String description) {
     }
 
+    /** Ảnh sản phẩm (đã sắp xếp primary trước, rồi sortOrder). */
+    public record ProductImageSummary(UUID id, String imageUrl, int sortOrder, boolean primary) {
+    }
+
+    /** Thuộc tính động (specifications) của sản phẩm. */
+    public record ProductAttributeSummary(UUID id, String key, String value, int sortOrder) {
+    }
+
     /**
      * Snapshot product dành cho storefront. Đây KHÔNG phải nguồn giá cuối cùng cho checkout.
      * Ordering vẫn phải revalidate qua {@code CatalogProducts} -> PostgreSQL.
@@ -40,8 +48,26 @@ public final class CatalogModels {
             String status,
             CollectionSummary collection,
             boolean limitedEdition,
-            Integer editionSize
+            Integer editionSize,
+            String primaryImageUrl,
+            List<ProductImageSummary> images,
+            List<ProductAttributeSummary> attributes
     ) {
+        public ProductSummary(
+                UUID id,
+                String slug,
+                String name,
+                String description,
+                BigDecimal price,
+                String currency,
+                String status,
+                CollectionSummary collection,
+                boolean limitedEdition,
+                Integer editionSize
+        ) {
+            this(id, slug, name, description, price, currency, status, collection,
+                    limitedEdition, editionSize, null, List.of(), List.of());
+        }
     }
 
     /**

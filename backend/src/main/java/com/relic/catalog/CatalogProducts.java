@@ -17,7 +17,14 @@ public interface CatalogProducts {
     /** V15: batch lookup metadata cho Analytics; chỉ trả sản phẩm ACTIVE. */
     java.util.List<RankedProduct> findActiveSummaries(java.util.Collection<UUID> ids);
 
-    record RankedProduct(UUID id, String slug, String name) {}
+    record RankedProduct(UUID id, String slug, String name, String primaryImageUrl) {
+        public RankedProduct(UUID id, String slug, String name) {
+            this(id, slug, name, null);
+        }
+    }
+
+    /** Danh sách URL ảnh sản phẩm (ưu tiên ảnh chính trước) cho các module cần hiển thị media. */
+    java.util.List<String> findProductImageUrls(UUID productId);
 
     /** Contract tối thiểu cho Inventory: chỉ cần edition metadata. */
     Optional<ProductReference> findActiveProduct(UUID productId);
@@ -40,7 +47,11 @@ public interface CatalogProducts {
             String slug,
             String name,
             BigDecimal price,
-            String currency
+            String currency,
+            String primaryImageUrl
     ) {
+        public SellableProduct(UUID id, String slug, String name, BigDecimal price, String currency) {
+            this(id, slug, name, price, currency, null);
+        }
     }
 }

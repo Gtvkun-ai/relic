@@ -1,8 +1,31 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import type { CatalogCollection } from './api-catalog'
-import { protectedApi } from './api-payment'
+import { resolveMediaUrl, type CatalogCollection } from './api-catalog'
+import { protectedApi, protectedUpload } from './api-payment'
 import { authenticatedFetch, type AccountView, type AuthResult } from './auth'
+
+export type AdminProductImage = {
+  id: string
+  imageUrl: string
+  sortOrder: number
+  primary: boolean
+  createdAt?: string
+}
+
+export type AdminProductAttribute = {
+  id: string
+  key: string
+  value: string
+  sortOrder: number
+}
+
+export type AdminCollection = {
+  id: string
+  slug: string
+  name: string
+  description: string | null
+  active: boolean
+}
 
 export type AdminProduct = {
   id: string
@@ -15,6 +38,9 @@ export type AdminProduct = {
   collectionSlug: string | null
   limitedEdition: boolean
   editionSize: number
+  primaryImageUrl?: string | null
+  images?: AdminProductImage[]
+  attributes?: AdminProductAttribute[]
 }
 
 export type Stock = {
@@ -105,8 +131,24 @@ const orderStatusTone = (status: string) => {
 }
 
 /* ================================================================
-   NHÓM 1 — QUẢN LÝ SẢN PHẨM (Tạo / Sửa / Lưu trữ / Kích hoạt lại)
+   NHÓM 1 — QUẢN LÝ SẢN PHẨM (Ảnh gallery, Thuộc tính động, Loại hàng)
    ================================================================ */
+type AttributeDraft = {
+  key: string
+  value: string
+}
+
+type StagedUpload = {
+  id: string
+  file: File
+  previewUrl: string
+  primary: boolean
+}
+
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const ATTRIBUTE_PRESETS = ['Chất liệu', 'Kích thước', 'Nghệ sĩ', 'Xuất xứ', 'Phụ kiện đi kèm']
+
 export function AdminProductsPanel({
   base,
   auth,
@@ -126,6 +168,7 @@ export function AdminProductsPanel({
   onSuccess: (msg: string) => void
   onRefresh: () => Promise<void>
 }) {
+  const [subTab, setSubTab] = useState<'products' | 'collections'>('products')
   const [editing, setEditing] = useState<AdminProduct | null>(null)
   const [formName, setFormName] = useState('')
   const [formSlug, setFormSlug] = useState('')
@@ -133,59 +176,271 @@ export function AdminProductsPanel({
   const [formPrice, setFormPrice] = useState('690000')
   const [formEdition, setFormEdition] = useState('50')
   const [formCollection, setFormCollection] = useState('print-editions')
+  const [formAttributes, setFormAttributes] = useState<AttributeDraft[]>([])
+  const [stagedUploads, setStagedUploads] = useState<StagedUpload[]>([])
+  const [dragging, setDragging] = useState(false)
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const [uploadError, setUploadError] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ALL')
   const [query, setQuery] = useState('')
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  // Collections CRUD state
+  const [adminCollections, setAdminCollections] = useState<AdminCollection[]>([])
+  const [loadingCollections, setLoadingCollections] = useState(false)
+  const [editingCollection, setEditingCollection] = useState<AdminCollection | null>(null)
+  const [colSlug, setColSlug] = useState('')
+  const [colName, setColName] = useState('')
+  const [colDesc, setColDesc] = useState('')
+  const [colActive, setColActive] = useState(true)
+
+  const loadAdminCollections = useCallback(async () => {
+    setLoadingCollections(true)
+    try {
+      const list = await protectedApi<AdminCollection[]>(base, 'admin/collections', auth)
+      setAdminCollections(list)
+    } finally {
+      setLoadingCollections(false)
+    }
+  }, [base, auth])
 
   useEffect(() => {
-    if (collections.length && !collections.some(c => c.slug === formCollection)) {
-      setFormCollection(collections[0].slug)
+    void loadAdminCollections()
+  }, [loadAdminCollections])
+
+  // Sync editing object when products list refreshes (e.g. after image upload/delete/set primary)
+  useEffect(() => {
+    if (!editing) return
+    const latest = products.find(p => p.id === editing.id)
+    if (latest) setEditing(latest)
+  }, [products, editing?.id])
+
+  const activeCollectionOptions = useMemo(() => {
+    if (adminCollections.length > 0) {
+      return adminCollections.filter(c => c.active)
     }
-  }, [collections, formCollection])
+    return collections.map(c => ({ id: c.slug, slug: c.slug, name: c.name, description: c.description, active: true }))
+  }, [adminCollections, collections])
+
+  useEffect(() => {
+    if (activeCollectionOptions.length && !activeCollectionOptions.some(c => c.slug === formCollection)) {
+      setFormCollection(activeCollectionOptions[0].slug)
+    }
+  }, [activeCollectionOptions, formCollection])
+
+  // Revoke object URLs on unmount
+  const stagedRef = useRef<StagedUpload[]>([])
+  stagedRef.current = stagedUploads
+  useEffect(() => {
+    return () => {
+      for (const item of stagedRef.current) URL.revokeObjectURL(item.previewUrl)
+    }
+  }, [])
+
+  const clearStagedUploads = () => {
+    for (const item of stagedUploads) URL.revokeObjectURL(item.previewUrl)
+    setStagedUploads([])
+  }
 
   const startEdit = (product: AdminProduct) => {
+    clearStagedUploads()
+    setUploadError('')
     setEditing(product)
     setFormName(product.name)
     setFormSlug(product.slug)
     setFormDescription(product.description ?? '')
     setFormPrice(String(product.price ?? 0))
     setFormEdition(String(product.editionSize ?? 1))
-    setFormCollection(product.collectionSlug || collections[0]?.slug || 'print-editions')
+    setFormCollection(product.collectionSlug || activeCollectionOptions[0]?.slug || 'print-editions')
+    setFormAttributes(
+      (product.attributes ?? []).map(a => ({ key: a.key, value: a.value }))
+    )
+    setSubTab('products')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const resetForm = () => {
+    clearStagedUploads()
+    setUploadError('')
     setEditing(null)
     setFormName('')
     setFormSlug('')
     setFormDescription('')
     setFormPrice('690000')
     setFormEdition('50')
+    setFormAttributes([])
+    if (activeCollectionOptions[0]) {
+      setFormCollection(activeCollectionOptions[0].slug)
+    }
   }
+
+  const validateImageFiles = (files: File[]): { valid: File[]; error: string } => {
+    const valid: File[] = []
+    const errors: string[] = []
+    for (const file of files) {
+      if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+        errors.push(`"${file.name}": chỉ hỗ trợ JPEG, PNG hoặc WEBP.`)
+        continue
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        errors.push(`"${file.name}": vượt quá giới hạn 5MB.`)
+        continue
+      }
+      valid.push(file)
+    }
+    return { valid, error: errors.join(' ') }
+  }
+
+  const handleFilesSelected = async (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList)
+    if (!incoming.length) return
+    const { valid, error } = validateImageFiles(incoming)
+    setUploadError(error)
+    if (!valid.length) return
+
+    if (editing) {
+      setUploadingImage(true)
+      try {
+        for (const file of valid) {
+          const fd = new FormData()
+          fd.append('file', file)
+          await protectedUpload<AdminProductImage>(base, `admin/products/${editing.id}/images`, auth, fd)
+        }
+        await onRefresh()
+        onSuccess(`Đã tải lên ${valid.length} ảnh cho "${editing.name}".`)
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : 'Tải ảnh thất bại.')
+      } finally {
+        setUploadingImage(false)
+        if (fileInputRef.current) fileInputRef.current.value = ''
+      }
+    } else {
+      setStagedUploads(prev => {
+        const hasPrimary = prev.some(item => item.primary)
+        const additions = valid.map((file, idx) => ({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2)}-${idx}`,
+          file,
+          previewUrl: URL.createObjectURL(file),
+          primary: !hasPrimary && idx === 0,
+        }))
+        return [...prev, ...additions]
+      })
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  const onDropFiles = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setDragging(false)
+    if (event.dataTransfer.files?.length) {
+      void handleFilesSelected(event.dataTransfer.files)
+    }
+  }
+
+  const removeStagedImage = (id: string) => {
+    setStagedUploads(prev => {
+      const target = prev.find(i => i.id === id)
+      if (target) URL.revokeObjectURL(target.previewUrl)
+      const next = prev.filter(i => i.id !== id)
+      if (target?.primary && next.length > 0) {
+        next[0] = { ...next[0], primary: true }
+      }
+      return next
+    })
+  }
+
+  const setStagedPrimary = (id: string) => {
+    setStagedUploads(prev => prev.map(i => ({ ...i, primary: i.id === id })))
+  }
+
+  const handleSetPrimaryImage = (imageId: string) => {
+    if (!editing) return
+    void run(async () => {
+      await protectedApi<AdminProductImage>(base, `admin/products/${editing.id}/images/${imageId}/primary`, auth, 'PUT')
+      await onRefresh()
+      onSuccess('Đã đặt ảnh chính cho sản phẩm.')
+    })
+  }
+
+  const handleDeleteImage = (imageId: string) => {
+    if (!editing) return
+    void run(async () => {
+      await protectedApi<AdminProductImage[]>(base, `admin/products/${editing.id}/images/${imageId}`, auth, 'DELETE')
+      await onRefresh()
+      onSuccess('Đã xóa ảnh khỏi sản phẩm.')
+    })
+  }
+
+  const addAttributeRow = (presetKey = '') => {
+    setFormAttributes(prev => [...prev, { key: presetKey, value: '' }])
+  }
+
+  const updateAttributeRow = (index: number, field: 'key' | 'value', val: string) => {
+    setFormAttributes(prev => prev.map((row, i) => (i === index ? { ...row, [field]: val } : row)))
+  }
+
+  const removeAttributeRow = (index: number) => {
+    setFormAttributes(prev => prev.filter((_, i) => i !== index))
+  }
+
+  const cleanedAttributesPayload = () =>
+    formAttributes
+      .map((row, idx) => ({ key: row.key.trim(), value: row.value.trim(), sortOrder: idx }))
+      .filter(row => row.key.length > 0 && row.value.length > 0)
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
     void run(async () => {
+      const attributesPayload = cleanedAttributesPayload()
       if (editing) {
-        await protectedApi(base, `admin/products/${editing.id}`, auth, 'PUT', {
+        await protectedApi<AdminProduct>(base, `admin/products/${editing.id}`, auth, 'PUT', {
           name: formName.trim(),
           description: formDescription.trim(),
           price: Number(formPrice),
+          collectionSlug: formCollection,
+          editionSize: Number(formEdition),
+          attributes: attributesPayload,
         })
         await onRefresh()
         resetForm()
         onSuccess(`Đã cập nhật sản phẩm "${formName.trim()}".`)
       } else {
-        await protectedApi(base, 'admin/products', auth, 'POST', {
+        const created = await protectedApi<AdminProduct>(base, 'admin/products', auth, 'POST', {
           slug: formSlug.trim(),
           name: formName.trim(),
           description: formDescription.trim(),
           price: Number(formPrice),
           collectionSlug: formCollection,
           editionSize: Number(formEdition),
+          attributes: attributesPayload,
         })
+        let uploadedCount = 0
+        if (stagedUploads.length > 0) {
+          setUploadingImage(true)
+          try {
+            for (const item of stagedUploads) {
+              const fd = new FormData()
+              fd.append('file', item.file)
+              const queryStr = item.primary ? '?primary=true' : ''
+              await protectedUpload<AdminProductImage>(
+                base,
+                `admin/products/${created.id}/images${queryStr}`,
+                auth,
+                fd
+              )
+              uploadedCount++
+            }
+          } finally {
+            setUploadingImage(false)
+          }
+        }
         await onRefresh()
         resetForm()
-        onSuccess('Đã tạo sản phẩm mới. Hãy vào mục Kho để khởi tạo tồn kho trước khi mở bán.')
+        onSuccess(
+          uploadedCount > 0
+            ? `Đã tạo sản phẩm mới kèm ${uploadedCount} ảnh. Hãy vào mục Kho để khởi tạo tồn kho trước khi mở bán.`
+            : 'Đã tạo sản phẩm mới. Hãy vào mục Kho để khởi tạo tồn kho trước khi mở bán.'
+        )
       }
     })
   }
@@ -205,6 +460,49 @@ export function AdminProductsPanel({
       onSuccess(`Đã kích hoạt lại sản phẩm "${p.name}".`)
     })
 
+  const startEditCollection = (col: AdminCollection) => {
+    setEditingCollection(col)
+    setColSlug(col.slug)
+    setColName(col.name)
+    setColDesc(col.description ?? '')
+    setColActive(col.active)
+  }
+
+  const resetCollectionForm = () => {
+    setEditingCollection(null)
+    setColSlug('')
+    setColName('')
+    setColDesc('')
+    setColActive(true)
+  }
+
+  const handleCollectionSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    void run(async () => {
+      if (editingCollection) {
+        await protectedApi<AdminCollection>(base, `admin/collections/${editingCollection.id}`, auth, 'PUT', {
+          name: colName.trim(),
+          description: colDesc.trim() || null,
+          active: colActive,
+        })
+        await loadAdminCollections()
+        await onRefresh()
+        resetCollectionForm()
+        onSuccess(`Đã cập nhật loại hàng "${colName.trim()}".`)
+      } else {
+        await protectedApi<AdminCollection>(base, 'admin/collections', auth, 'POST', {
+          slug: colSlug.trim().toLowerCase(),
+          name: colName.trim(),
+          description: colDesc.trim() || null,
+        })
+        await loadAdminCollections()
+        await onRefresh()
+        resetCollectionForm()
+        onSuccess(`Đã tạo loại hàng mới "${colName.trim()}".`)
+      }
+    })
+  }
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return products.filter(p => {
@@ -214,169 +512,481 @@ export function AdminProductsPanel({
     })
   }, [products, statusFilter, query])
 
+  const collectionNameMap = useMemo(
+    () => new Map(adminCollections.map(c => [c.slug, c.name])),
+    [adminCollections]
+  )
+
   return (
-    <div className="admin-grid">
-      <form className="panel auth-form" onSubmit={handleSubmit}>
-        <div className="admin-card-head">
-          <div>
-            <p className="eyebrow">{editing ? 'CHỈNH SỬA SẢN PHẨM' : 'PHÁT HÀNH MỚI'}</p>
-            <h2>{editing ? `Sửa: ${editing.name}` : 'Thêm bản giới hạn'}</h2>
-          </div>
-          {editing && (
-            <button type="button" className="text-btn" disabled={busy} onClick={resetForm}>
-              Hủy sửa
-            </button>
-          )}
-        </div>
-
-        <label>
-          Tên sản phẩm
-          <input required maxLength={220} value={formName} onChange={e => setFormName(e.target.value)} />
-        </label>
-
-        <label>
-          Slug {editing && <span className="subnote">(không đổi sau phát hành)</span>}
-          <input
-            required
-            maxLength={140}
-            value={formSlug}
-            disabled={!!editing}
-            onChange={e => setFormSlug(e.target.value)}
-          />
-        </label>
-
-        <label>
-          Mô tả
-          <textarea
-            required
-            rows={4}
-            maxLength={1600}
-            value={formDescription}
-            onChange={e => setFormDescription(e.target.value)}
-          />
-        </label>
-
-        <div className="admin-form-row">
-          <label>
-            Giá VND
-            <input
-              type="number"
-              min="0"
-              step="1000"
-              required
-              value={formPrice}
-              onChange={e => setFormPrice(e.target.value)}
-            />
-          </label>
-          <label>
-            Số lượng phát hành {editing && <span className="subnote">(cố định)</span>}
-            <input
-              type="number"
-              min="1"
-              required
-              disabled={!!editing}
-              value={formEdition}
-              onChange={e => setFormEdition(e.target.value)}
-            />
-          </label>
-        </div>
-
-        {!editing && (
-          <label>
-            Bộ sưu tập
-            <select value={formCollection} onChange={e => setFormCollection(e.target.value)}>
-              {collections.map(c => (
-                <option value={c.slug} key={c.slug}>{c.name}</option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        <div className="admin-inline-actions">
-          <button className="primary-btn full" disabled={busy}>
-            {busy ? 'ĐANG LƯU…' : editing ? 'LƯU THAY ĐỔI →' : 'TẠO SẢN PHẨM →'}
-          </button>
-        </div>
-      </form>
-
-      <div className="panel">
-        <div className="admin-card-head">
-          <div>
-            <p className="eyebrow">DANH MỤC ({filtered.length} / {products.length})</p>
-            <h2>Sản phẩm đã có</h2>
-          </div>
-          <button
-            type="button"
-            className="secondary-btn"
-            disabled={busy}
-            onClick={() => void run(async () => { await onRefresh(); onSuccess('Đã làm mới danh sách sản phẩm.') })}
-          >
-            Làm mới ↻
-          </button>
-        </div>
-
-        <div className="admin-filter-bar">
-          <input
-            aria-label="Tìm sản phẩm theo tên hoặc slug"
-            placeholder="Tìm theo tên hoặc slug…"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-          />
-          <div className="admin-pill-group">
-            {(['ALL', 'ACTIVE', 'ARCHIVED'] as const).map(st => (
-              <button
-                key={st}
-                type="button"
-                className={`admin-pill${statusFilter === st ? ' is-active' : ''}`}
-                onClick={() => setStatusFilter(st)}
-              >
-                {st === 'ALL' ? 'Tất cả' : st === 'ACTIVE' ? 'Đang bán' : 'Lưu trữ'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="data-table">
-          {filtered.length === 0 ? (
-            <p className="subnote">Không có sản phẩm nào khớp bộ lọc.</p>
-          ) : (
-            filtered.map(p => (
-              <div className={`line-item admin-list-row${editing?.id === p.id ? ' is-editing' : ''}`} key={p.id}>
-                <div className="admin-list-main">
-                  <div className="admin-list-title">
-                    <b>{p.name}</b>
-                    <span className={`admin-badge ${p.status === 'ACTIVE' ? 'is-success' : 'is-muted'}`}>
-                      {p.status}
-                    </span>
-                  </div>
-                  <small>
-                    <code>{p.slug}</code> · {money(p.price ?? 0, p.currency || 'VND')} · Giới hạn {p.editionSize ?? '—'} bản
-                  </small>
-                </div>
-                <div className="admin-inline-actions">
-                  <button type="button" className="secondary-btn" disabled={busy} onClick={() => startEdit(p)}>
-                    Sửa
-                  </button>
-                  {p.status === 'ACTIVE' ? (
-                    <button type="button" className="text-btn" disabled={busy} onClick={() => archiveProduct(p)}>
-                      Lưu trữ
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="secondary-btn admin-btn-activate"
-                      disabled={busy}
-                      onClick={() => activateProduct(p)}
-                    >
-                      Kích hoạt lại
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
+    <div className="admin-stack">
+      <div className="admin-subtabs" role="tablist" aria-label="Phân mục quản lý Catalog">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'products'}
+          className={`admin-pill${subTab === 'products' ? ' is-active' : ''}`}
+          onClick={() => setSubTab('products')}
+        >
+          Sản phẩm ({products.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'collections'}
+          className={`admin-pill${subTab === 'collections' ? ' is-active' : ''}`}
+          onClick={() => setSubTab('collections')}
+        >
+          Loại hàng / Bộ sưu tập ({adminCollections.length || collections.length})
+        </button>
       </div>
+
+      {subTab === 'collections' ? (
+        <div className="admin-grid">
+          <form className="panel auth-form" onSubmit={handleCollectionSubmit}>
+            <div className="admin-card-head">
+              <div>
+                <p className="eyebrow">{editingCollection ? 'CHỈNH SỬA LOẠI HÀNG' : 'THÊM LOẠI HÀNG MỚI'}</p>
+                <h2>{editingCollection ? `Sửa: ${editingCollection.name}` : 'Tạo bộ sưu tập'}</h2>
+              </div>
+              {editingCollection && (
+                <button type="button" className="text-btn" disabled={busy} onClick={resetCollectionForm}>
+                  Hủy sửa
+                </button>
+              )}
+            </div>
+
+            <label>
+              Tên loại hàng / bộ sưu tập
+              <input required maxLength={180} value={colName} onChange={e => setColName(e.target.value)} placeholder="Vd: Tượng Resin 1/6" />
+            </label>
+
+            <label>
+              Slug {editingCollection && <span className="subnote">(không đổi sau khi tạo)</span>}
+              <input
+                required
+                maxLength={120}
+                disabled={!!editingCollection}
+                value={colSlug}
+                onChange={e => setColSlug(e.target.value)}
+                placeholder="vd: resin-statues"
+              />
+            </label>
+
+            <label>
+              Mô tả ngắn
+              <textarea
+                rows={3}
+                maxLength={800}
+                value={colDesc}
+                onChange={e => setColDesc(e.target.value)}
+                placeholder="Mô tả phong cách, chủ đề của bộ sưu tập..."
+              />
+            </label>
+
+            {editingCollection && (
+              <label className="admin-checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={colActive}
+                  onChange={e => setColActive(e.target.checked)}
+                />
+                <span>Đang hiển thị trên storefront (ACTIVE)</span>
+              </label>
+            )}
+
+            <button className="primary-btn full" disabled={busy}>
+              {busy ? 'ĐANG LƯU…' : editingCollection ? 'LƯU LOẠI HÀNG →' : 'TẠO LOẠI HÀNG →'}
+            </button>
+          </form>
+
+          <div className="panel">
+            <div className="admin-card-head">
+              <div>
+                <p className="eyebrow">DANH SÁCH LOẠI HÀNG ({adminCollections.length})</p>
+                <h2>Bộ sưu tập hiện có</h2>
+              </div>
+              <button
+                type="button"
+                className="secondary-btn"
+                disabled={busy || loadingCollections}
+                onClick={() => void run(async () => { await loadAdminCollections(); await onRefresh(); onSuccess('Đã làm mới danh sách loại hàng.') })}
+              >
+                Làm mới ↻
+              </button>
+            </div>
+
+            {loadingCollections && adminCollections.length === 0 ? (
+              <p className="subnote">Đang tải danh sách bộ sưu tập…</p>
+            ) : adminCollections.length === 0 ? (
+              <p className="subnote">Chưa có bộ sưu tập nào.</p>
+            ) : (
+              <div className="data-table">
+                {adminCollections.map(col => (
+                  <div className={`line-item admin-list-row${editingCollection?.id === col.id ? ' is-editing' : ''}`} key={col.id}>
+                    <div className="admin-list-main">
+                      <div className="admin-list-title">
+                        <b>{col.name}</b>
+                        <span className={`admin-badge ${col.active ? 'is-success' : 'is-muted'}`}>
+                          {col.active ? 'ACTIVE' : 'INACTIVE'}
+                        </span>
+                      </div>
+                      <small><code>{col.slug}</code>{col.description ? ` · ${col.description}` : ''}</small>
+                    </div>
+                    <div className="admin-inline-actions">
+                      <button type="button" className="secondary-btn" disabled={busy} onClick={() => startEditCollection(col)}>
+                        Sửa
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="admin-grid">
+          <form className="panel auth-form" onSubmit={handleSubmit}>
+            <div className="admin-card-head">
+              <div>
+                <p className="eyebrow">{editing ? 'CHỈNH SỬA SẢN PHẨM' : 'PHÁT HÀNH MỚI'}</p>
+                <h2>{editing ? `Sửa: ${editing.name}` : 'Thêm bản giới hạn'}</h2>
+              </div>
+              {editing && (
+                <button type="button" className="text-btn" disabled={busy || uploadingImage} onClick={resetForm}>
+                  Hủy sửa
+                </button>
+              )}
+            </div>
+
+            <label>
+              Tên sản phẩm
+              <input required maxLength={220} value={formName} onChange={e => setFormName(e.target.value)} />
+            </label>
+
+            <label>
+              Slug {editing && <span className="subnote">(không đổi sau phát hành)</span>}
+              <input
+                required
+                maxLength={140}
+                value={formSlug}
+                disabled={!!editing}
+                onChange={e => setFormSlug(e.target.value)}
+              />
+            </label>
+
+            <label>
+              Mô tả
+              <textarea
+                required
+                rows={4}
+                maxLength={1600}
+                value={formDescription}
+                onChange={e => setFormDescription(e.target.value)}
+              />
+            </label>
+
+            <div className="admin-form-row">
+              <label>
+                Giá VND
+                <input
+                  type="number"
+                  min="0"
+                  step="1000"
+                  required
+                  value={formPrice}
+                  onChange={e => setFormPrice(e.target.value)}
+                />
+              </label>
+              <label>
+                Số lượng phát hành {editing && <span className="subnote">(≥ tồn kho/đã bán)</span>}
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={formEdition}
+                  onChange={e => setFormEdition(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <label>
+              Loại hàng / Bộ sưu tập
+              <select value={formCollection} onChange={e => setFormCollection(e.target.value)}>
+                {activeCollectionOptions.map(c => (
+                  <option value={c.slug} key={c.slug}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+
+            {/* NHÓM 1 — Upload & Gallery ảnh sản phẩm */}
+            <div className="admin-fieldset">
+              <div className="admin-fieldset-head">
+                <span className="admin-fieldset-title">Ảnh sản phẩm (JPEG / PNG / WEBP · ≤ 5MB)</span>
+                {uploadingImage && <span className="admin-badge is-warning">Đang tải ảnh…</span>}
+              </div>
+
+              <div
+                className={`admin-dropzone${dragging ? ' is-dragging' : ''}`}
+                onDragOver={e => { e.preventDefault(); setDragging(true) }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={onDropFiles}
+                onClick={() => !uploadingImage && fileInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={e => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !uploadingImage) {
+                    e.preventDefault()
+                    fileInputRef.current?.click()
+                  }
+                }}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  hidden
+                  onChange={e => { if (e.target.files?.length) void handleFilesSelected(e.target.files) }}
+                />
+                <strong>{uploadingImage ? 'Đang tải lên máy chủ…' : 'Kéo thả ảnh vào đây hoặc nhấn để chọn file'}</strong>
+                <small>{editing ? 'Ảnh sẽ được lưu ngay vào gallery sản phẩm.' : 'Ảnh đã chọn sẽ tự động tải lên ngay khi tạo sản phẩm.'}</small>
+              </div>
+
+              {uploadError && <p role="alert" className="admin-inline-error">{uploadError}</p>}
+
+              {editing ? (
+                (editing.images ?? []).length > 0 ? (
+                  <div className="admin-image-grid">
+                    {(editing.images ?? []).map(img => {
+                      const src = resolveMediaUrl(base, img.imageUrl) || img.imageUrl
+                      return (
+                        <div className={`admin-image-card${img.primary ? ' is-primary' : ''}`} key={img.id}>
+                          <div className="admin-image-preview">
+                            <img src={src} alt={editing.name} />
+                            {img.primary && <span className="admin-image-primary-tag">Ảnh chính</span>}
+                          </div>
+                          <div className="admin-image-actions">
+                            {!img.primary && (
+                              <button
+                                type="button"
+                                className="secondary-btn admin-mini-btn"
+                                disabled={busy || uploadingImage}
+                                onClick={() => handleSetPrimaryImage(img.id)}
+                              >
+                                Đặt chính
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="text-btn admin-mini-btn"
+                              disabled={busy || uploadingImage}
+                              onClick={() => handleDeleteImage(img.id)}
+                            >
+                              Xóa
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="subnote">Sản phẩm chưa có ảnh thật (storefront đang dùng ảnh mặc định).</p>
+                )
+              ) : (
+                stagedUploads.length > 0 && (
+                  <div className="admin-image-grid">
+                    {stagedUploads.map(item => (
+                      <div className={`admin-image-card${item.primary ? ' is-primary' : ''}`} key={item.id}>
+                        <div className="admin-image-preview">
+                          <img src={item.previewUrl} alt={item.file.name} />
+                          {item.primary && <span className="admin-image-primary-tag">Ảnh chính</span>}
+                        </div>
+                        <div className="admin-image-actions">
+                          {!item.primary && (
+                            <button
+                              type="button"
+                              className="secondary-btn admin-mini-btn"
+                              onClick={() => setStagedPrimary(item.id)}
+                            >
+                              Đặt chính
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="text-btn admin-mini-btn"
+                            onClick={() => removeStagedImage(item.id)}
+                          >
+                            Bỏ
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              )}
+            </div>
+
+            {/* NHÓM 2 — Thuộc tính động (Product Specifications) */}
+            <div className="admin-fieldset">
+              <div className="admin-fieldset-head">
+                <span className="admin-fieldset-title">Thuộc tính động (Hàng có gì)</span>
+                <button
+                  type="button"
+                  className="secondary-btn admin-mini-btn"
+                  disabled={busy}
+                  onClick={() => addAttributeRow('')}
+                >
+                  + Thêm dòng
+                </button>
+              </div>
+
+              <div className="admin-attr-chips">
+                {ATTRIBUTE_PRESETS.map(preset => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className="admin-attr-chip"
+                    disabled={busy}
+                    onClick={() => addAttributeRow(preset)}
+                  >
+                    + {preset}
+                  </button>
+                ))}
+              </div>
+
+              {formAttributes.length === 0 ? (
+                <p className="subnote">Chưa có thông số. Thêm các cặp như "Chất liệu: Nhựa PVC", "Kích thước: 30cm"…</p>
+              ) : (
+                <div className="admin-attr-list">
+                  {formAttributes.map((row, index) => (
+                    <div className="admin-attr-row" key={index}>
+                      <input
+                        placeholder="Tên thuộc tính (vd: Chất liệu)"
+                        maxLength={120}
+                        value={row.key}
+                        onChange={e => updateAttributeRow(index, 'key', e.target.value)}
+                      />
+                      <input
+                        placeholder="Giá trị (vd: Nhựa PVC / Resin)"
+                        maxLength={500}
+                        value={row.value}
+                        onChange={e => updateAttributeRow(index, 'value', e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="text-btn admin-attr-remove"
+                        aria-label={`Xóa thuộc tính dòng ${index + 1}`}
+                        onClick={() => removeAttributeRow(index)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="admin-inline-actions">
+              <button className="primary-btn full" disabled={busy || uploadingImage}>
+                {busy || uploadingImage ? 'ĐANG LƯU…' : editing ? 'LƯU THAY ĐỔI →' : 'TẠO SẢN PHẨM →'}
+              </button>
+            </div>
+          </form>
+
+          <div className="panel">
+            <div className="admin-card-head">
+              <div>
+                <p className="eyebrow">DANH MỤC ({filtered.length} / {products.length})</p>
+                <h2>Sản phẩm đã có</h2>
+              </div>
+              <button
+                type="button"
+                className="secondary-btn"
+                disabled={busy}
+                onClick={() => void run(async () => { await onRefresh(); onSuccess('Đã làm mới danh sách sản phẩm.') })}
+              >
+                Làm mới ↻
+              </button>
+            </div>
+
+            <div className="admin-filter-bar">
+              <input
+                aria-label="Tìm sản phẩm theo tên hoặc slug"
+                placeholder="Tìm theo tên hoặc slug…"
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+              />
+              <div className="admin-pill-group">
+                {(['ALL', 'ACTIVE', 'ARCHIVED'] as const).map(st => (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`admin-pill${statusFilter === st ? ' is-active' : ''}`}
+                    onClick={() => setStatusFilter(st)}
+                  >
+                    {st === 'ALL' ? 'Tất cả' : st === 'ACTIVE' ? 'Đang bán' : 'Lưu trữ'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="data-table">
+              {filtered.length === 0 ? (
+                <p className="subnote">Không có sản phẩm nào khớp bộ lọc.</p>
+              ) : (
+                filtered.map(p => {
+                  const thumb = resolveMediaUrl(base, p.primaryImageUrl)
+                  const imgCount = p.images?.length ?? 0
+                  const attrCount = p.attributes?.length ?? 0
+                  const colLabel = (p.collectionSlug && collectionNameMap.get(p.collectionSlug)) || p.collectionSlug || 'Chưa phân loại'
+                  return (
+                    <div className={`line-item admin-list-row${editing?.id === p.id ? ' is-editing' : ''}`} key={p.id}>
+                      <div className="admin-product-row-left">
+                        <div className="admin-product-thumb">
+                          {thumb ? <img src={thumb} alt={p.name} loading="lazy" /> : <span aria-hidden="true">◈</span>}
+                        </div>
+                        <div className="admin-list-main">
+                          <div className="admin-list-title">
+                            <b>{p.name}</b>
+                            <span className={`admin-badge ${p.status === 'ACTIVE' ? 'is-success' : 'is-muted'}`}>
+                              {p.status}
+                            </span>
+                          </div>
+                          <small>
+                            <code>{p.slug}</code> · {money(p.price ?? 0, p.currency || 'VND')} · {colLabel} · Giới hạn {p.editionSize ?? '—'} bản
+                          </small>
+                          <small className="admin-product-counts">
+                            {imgCount > 0 ? `🖼 ${imgCount} ảnh` : 'Chưa có ảnh'} · {attrCount > 0 ? `✦ ${attrCount} thông số` : 'Chưa có thông số'}
+                          </small>
+                        </div>
+                      </div>
+                      <div className="admin-inline-actions">
+                        <button type="button" className="secondary-btn" disabled={busy} onClick={() => startEdit(p)}>
+                          Sửa
+                        </button>
+                        {p.status === 'ACTIVE' ? (
+                          <button type="button" className="text-btn" disabled={busy} onClick={() => archiveProduct(p)}>
+                            Lưu trữ
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="secondary-btn admin-btn-activate"
+                            disabled={busy}
+                            onClick={() => activateProduct(p)}
+                          >
+                            Kích hoạt lại
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

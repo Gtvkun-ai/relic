@@ -17,7 +17,7 @@ WORKDIR /app
 RUN apk add --no-cache fontconfig freetype font-dejavu \
     && addgroup -S relic && adduser -S relic -G relic
 COPY --from=build /app/target/relic-backend-*.jar /app/app.jar
-RUN chown -R relic:relic /app
+RUN mkdir -p /app/uploads && chown -R relic:relic /app
 
 USER relic
 EXPOSE 8080

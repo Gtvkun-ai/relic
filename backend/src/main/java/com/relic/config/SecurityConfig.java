@@ -73,8 +73,9 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.GET, "/api/v1/analytics/trending").permitAll()
                             .requestMatchers(HttpMethod.POST, "/api/v1/analytics/views/**").hasRole("CUSTOMER")
                             .requestMatchers("/api/v1/admin/analytics").hasAnyRole("ADMIN", "MERCHANT")
-                            // Catalog read-model, Drops, Certificates vẫn public.
+                            // Catalog read-model, Drops, Certificates và ảnh upload tĩnh vẫn public.
                             .requestMatchers(HttpMethod.GET,
+                                    "/uploads/**",
                                     "/api/v1/products", "/api/v1/products/**",
                                     "/api/v1/collections", "/api/v1/collections/**",
                                     "/api/v1/drops", "/api/v1/drops/**",

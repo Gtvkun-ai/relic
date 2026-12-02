@@ -110,6 +110,14 @@ public class Product {
         this.price = requirePositive(price);
     }
 
+    public void updateCollection(ProductCollection collection) {
+        this.collection = collection;
+    }
+
+    public void updateEditionSize(Integer editionSize) {
+        this.editionSize = validateEditionSize(this.limitedEdition, editionSize);
+    }
+
     public void archive() { this.status = ProductStatus.ARCHIVED; }
 
     public void activate() { this.status = ProductStatus.ACTIVE; }

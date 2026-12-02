@@ -15,5 +15,7 @@ spring:
 
 # Test cũ không cần Kafka; test V15 bật riêng bằng @SpringBootTest properties.
 relic:
+  uploads:
+    dir: ${java.io.tmpdir}/relic-test-uploads
   analytics:
     enabled: false

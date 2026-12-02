@@ -38,13 +38,17 @@ spring:
     # Local là profile mặc định để clone repo xong có thể demo catalog ngay.
     # Môi trường deploy phải truyền SPRING_PROFILES_ACTIVE rõ ràng.
     default: local
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
   # V8 - Spring Cache backed by Redis cho read path của Catalog.
   # Cache name được khai báo trước để typo trong @Cacheable fail sớm thay vì tự tạo cache lạ.
   cache:
     type: redis
     cache-names:
-      - catalog-search-v1
-      - catalog-product-v1
+      - catalog-search-v2
+      - catalog-product-v2
       - catalog-collections-v1
 
   data:
@@ -164,6 +168,9 @@ springdoc:
 
 # RELIC-specific configuration nằm ngoài namespace spring.* để ownership rõ ràng.
 relic:
+  uploads:
+    dir: ${RELIC_UPLOAD_DIR:uploads}
+    max-file-size-bytes: ${RELIC_UPLOAD_MAX_SIZE_BYTES:5242880}
   ai:
     enabled: ${RELIC_AI_ENABLED:false}
     url: ${RELIC_AI_URL:http://ai-service:8083}

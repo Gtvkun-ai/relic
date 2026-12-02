@@ -4,6 +4,20 @@ export type CatalogCollection = {
   description: string | null
 }
 
+export type CatalogProductImage = {
+  id: string
+  imageUrl: string
+  sortOrder: number
+  primary: boolean
+}
+
+export type CatalogProductAttribute = {
+  id: string
+  key: string
+  value: string
+  sortOrder: number
+}
+
 export type CatalogProduct = {
   id: string
   slug: string
@@ -15,6 +29,9 @@ export type CatalogProduct = {
   collection: CatalogCollection | null
   limitedEdition: boolean
   editionSize: number | null
+  primaryImageUrl?: string | null
+  images?: CatalogProductImage[]
+  attributes?: CatalogProductAttribute[]
 }
 
 export type CatalogPage = {
@@ -25,6 +42,18 @@ export type CatalogPage = {
   totalPages: number
   first: boolean
   last: boolean
+}
+
+export function resolveMediaUrl(apiBaseUrl: string, url?: string | null): string | null {
+  if (!url) return null
+  if (/^https?:\/\//i.test(url) || url.startsWith('data:') || url.startsWith('blob:')) {
+    return url
+  }
+  if (url.startsWith('/uploads/')) {
+    const cleanBase = apiBaseUrl.replace(/\/+$/, '')
+    return `${cleanBase}${url}`
+  }
+  return url
 }
 
 export async function fetchCatalog(apiBaseUrl: string, options?: { page: number; q: string; collection?: string; signal?: AbortSignal }): Promise<CatalogPage> {

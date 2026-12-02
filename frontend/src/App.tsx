@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { fetchCatalog, type CatalogProduct, type CatalogCollection, type CatalogPage } from './api-catalog'
+import { fetchCatalog, resolveMediaUrl, type CatalogProduct, type CatalogCollection, type CatalogPage } from './api-catalog'
 import { protectedApi, type CartView, type OrderView, type PaymentStart, type PaymentStatus } from './api-payment'
 import GoogleLoginButton from './GoogleLoginButton'
 import { NoticeLink, NoticePanel, CertificatePanel, AdminDropPanel } from './LimitedEditionPanels'
@@ -76,8 +76,19 @@ const localArtworkBySlug: Record<string, string> = {
   'obsidian-relay-model': obsidianRelayArt,
   'moon-phase-field-notes': moonFieldNotesArt,
 }
-const artworkFor = (product: CatalogProduct, index: number) => referenceProducts[product.slug]?.image ?? localArtworkBySlug[product.slug] ?? productArtworks[index % productArtworks.length]
-const galleryFor = (product: CatalogProduct, index: number) => referenceProducts[product.slug]?.gallery ?? [artworkFor(product, index)]
+const artworkFor = (product: CatalogProduct, index: number) =>
+  resolveMediaUrl(base, product.primaryImageUrl)
+  ?? resolveMediaUrl(base, product.images?.[0]?.imageUrl)
+  ?? referenceProducts[product.slug]?.image
+  ?? localArtworkBySlug[product.slug]
+  ?? productArtworks[index % productArtworks.length]
+const galleryFor = (product: CatalogProduct, index: number) => {
+  const uploaded = (product.images ?? [])
+    .map(img => resolveMediaUrl(base, img.imageUrl))
+    .filter((url): url is string => !!url)
+  if (uploaded.length > 0) return uploaded
+  return referenceProducts[product.slug]?.gallery ?? [artworkFor(product, index)]
+}
 const artworkForCollection = (slug: string, index: number, products: CatalogProduct[]) => {
   const firstProduct = products.find(product => product.collection?.slug === slug)
   return firstProduct ? artworkFor(firstProduct, index) : productArtworks[index % productArtworks.length]
@@ -825,6 +836,19 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
               <div><span>CHỨNG THỰC</span><b>Serial Độc bản</b></div>
               <div><span>BẢO QUẢN</span><b>Niêm phong Vault</b></div>
             </div>
+            {activeProduct.attributes && activeProduct.attributes.length > 0 && (
+              <div className="detail-specs">
+                <p className="eyebrow">THÔNG SỐ &amp; CHI TIẾT ẤN BẢN</p>
+                <dl className="detail-specs-list">
+                  {activeProduct.attributes.map(attr => (
+                    <div className="detail-spec-row" key={attr.id || `${attr.key}-${attr.sortOrder}`}>
+                      <dt>{attr.key}</dt>
+                      <dd>{attr.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
             <div className="detail-price-box">
               <div className="detail-price">
                 <div>
@@ -983,8 +1007,11 @@ function PendingPayments({auth}: {auth: AuthResult}) {
 function ProductDetailGallery({ name, images, poster, showArtifactBadge }: { name: string; images: string[]; poster: boolean; showArtifactBadge: boolean }) {
   const [selected, setSelected] = useState(0)
   const [zoomed, setZoomed] = useState(false)
-  const currentSrc = images[selected] ?? images[0]
-  const isSpin = currentSrc.endsWith('.gif')
+  const [broken, setBroken] = useState<Record<string, boolean>>({})
+  const safeSelected = selected < images.length ? selected : 0
+  const currentSrc = images[safeSelected] ?? images[0]
+  const isSpin = !!currentSrc && currentSrc.endsWith('.gif')
+  const currentBroken = !currentSrc || !!broken[currentSrc]
   useEffect(() => {
     if (!zoomed) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setZoomed(false) }
@@ -993,10 +1020,21 @@ function ProductDetailGallery({ name, images, poster, showArtifactBadge }: { nam
   }, [zoomed])
   return (
     <div className="detail-media">
-      <div className={`detail-art${poster ? ' detail-art-poster' : ''}${isSpin ? ' detail-art-gif' : ''}`} onClick={() => setZoomed(true)}>
-        <img src={currentSrc} alt={`${name} — ảnh ${selected + 1}/${images.length}`} />
+      <div className={`detail-art${poster ? ' detail-art-poster' : ''}${isSpin ? ' detail-art-gif' : ''}`} onClick={() => !currentBroken && setZoomed(true)}>
+        {currentBroken ? (
+          <div className="art-placeholder" role="img" aria-label={name}>
+            <span>◒ ✧ ◈</span>
+            <small>RELIC ARCHIVE</small>
+          </div>
+        ) : (
+          <img
+            src={currentSrc}
+            alt={`${name} — ảnh ${safeSelected + 1}/${images.length}`}
+            onError={() => setBroken(prev => ({ ...prev, [currentSrc]: true }))}
+          />
+        )}
         {showArtifactBadge && <small>RELIC / LIMITED ARTIFACT</small>}
-        <span className="detail-zoom-hint" aria-hidden="true">PHÓNG LỚN ⤢</span>
+        {!currentBroken && <span className="detail-zoom-hint" aria-hidden="true">PHÓNG LỚN ⤢</span>}
         {images.length > 1 && (
           <>
             <button
@@ -1014,7 +1052,7 @@ function ProductDetailGallery({ name, images, poster, showArtifactBadge }: { nam
           </>
         )}
       </div>
-      {zoomed && createPortal(
+      {zoomed && !currentBroken && createPortal(
         <div className="lightbox-backdrop" role="dialog" aria-modal="true" aria-label={`Phóng lớn ${name}`} onClick={() => setZoomed(false)}>
           <button type="button" className="lightbox-close" aria-label="Đóng ảnh phóng lớn" onClick={() => setZoomed(false)}>×</button>
           <img src={currentSrc} alt={name} onClick={e => e.stopPropagation()} />
@@ -1025,11 +1063,11 @@ function ProductDetailGallery({ name, images, poster, showArtifactBadge }: { nam
         <div className="detail-thumbs" role="group" aria-label={`Thư viện ảnh ${name}`}>
           {images.map((src, idx) => (
             <button
-              key={src}
+              key={`${src}-${idx}`}
               type="button"
-              className={`detail-thumb${poster ? ' detail-thumb-poster' : ''}${idx === selected ? ' is-selected' : ''}`}
+              className={`detail-thumb${poster ? ' detail-thumb-poster' : ''}${idx === safeSelected ? ' is-selected' : ''}`}
               aria-label={`Xem ảnh ${idx + 1} của ${images.length}`}
-              aria-pressed={idx === selected}
+              aria-pressed={idx === safeSelected}
               onClick={() => setSelected(idx)}
             >
               <img src={src} alt="" loading="lazy" />

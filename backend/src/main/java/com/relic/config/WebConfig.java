@@ -2,16 +2,27 @@ package com.relic.config;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Duration;
 
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
     private final String[] allowedOrigins;
+    private final Path uploadDir;
 
-    public WebConfig(@Value("${relic.cors.allowed-origins:http://localhost:5173}") String[] allowedOrigins) {
+    public WebConfig(
+            @Value("${relic.cors.allowed-origins:http://localhost:5173}") String[] allowedOrigins,
+            @Value("${relic.uploads.dir:uploads}") String uploadDir
+    ) {
         this.allowedOrigins = normalizeOrigins(allowedOrigins);
+        this.uploadDir = Paths.get(uploadDir).toAbsolutePath().normalize();
     }
 
     // Origin chỉ gồm scheme/host/port. Bỏ dấu / cuối và khoảng trắng, không mở wildcard.
@@ -37,6 +48,20 @@ public class WebConfig implements WebMvcConfigurer {
                 .allowedOrigins(allowedOrigins)
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*");
+        registry.addMapping("/uploads/**")
+                .allowedOrigins(allowedOrigins)
+                .allowedMethods("GET", "HEAD", "OPTIONS");
+    }
+
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        String location = uploadDir.toUri().toString();
+        if (!location.endsWith("/")) {
+            location = location + "/";
+        }
+        registry.addResourceHandler("/uploads/**")
+                .addResourceLocations(location)
+                .setCacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic());
     }
 }
 

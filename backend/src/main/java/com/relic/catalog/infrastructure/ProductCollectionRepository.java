@@ -11,5 +11,9 @@ public interface ProductCollectionRepository extends JpaRepository<ProductCollec
 
     List<ProductCollection> findAllByActiveTrueOrderByNameAsc();
 
+    List<ProductCollection> findAllByOrderByNameAsc();
+
     Optional<ProductCollection> findBySlug(String slug);
+
+    boolean existsBySlug(String slug);
 }

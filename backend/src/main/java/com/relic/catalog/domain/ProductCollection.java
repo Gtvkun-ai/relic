@@ -61,6 +61,10 @@ public class ProductCollection {
         this.active = false;
     }
 
+    public void activate() {
+        this.active = true;
+    }
+
     @PrePersist
     void onCreate() {
         var now = Instant.now();
