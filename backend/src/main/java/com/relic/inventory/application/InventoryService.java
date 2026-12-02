@@ -52,6 +52,26 @@ class InventoryService implements InventoryOperations {
     }
 
     @Override
+    @Transactional
+    public InventorySnapshot restock(UUID productId, int quantity) {
+        if (quantity <= 0) {
+            throw InventoryOperationException.invalidQuantity(productId, quantity);
+        }
+        var product = catalogProducts.findActiveProduct(productId)
+                .orElseThrow(() -> InventoryOperationException.productUnavailable(productId));
+
+        return mutate(productId, item -> {
+            long resulting = (long) item.getOnHand() + quantity;
+            if (product.limitedEdition() && product.editionSize() != null && resulting > product.editionSize()) {
+                throw InventoryOperationException.restockEditionLimitExceeded(
+                        productId, (int) Math.min(resulting, Integer.MAX_VALUE), product.editionSize()
+                );
+            }
+            item.restock(quantity);
+        });
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public InventorySnapshot getStock(UUID productId) {
         return snapshot(load(productId));

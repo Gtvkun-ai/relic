@@ -102,6 +102,16 @@ public class InventoryItem {
         onHand -= quantity;
     }
 
+    /** Nhập thêm hàng vào kho; giữ nguyên reserved và invariant reserved <= onHand. */
+    public void restock(int quantity) {
+        requirePositive(quantity);
+        try {
+            onHand = Math.addExact(onHand, quantity);
+        } catch (ArithmeticException overflow) {
+            throw InventoryOperationException.invalidQuantity(productId, quantity);
+        }
+    }
+
     private void requirePositive(int quantity) {
         if (quantity <= 0) {
             throw InventoryOperationException.invalidQuantity(productId, quantity);

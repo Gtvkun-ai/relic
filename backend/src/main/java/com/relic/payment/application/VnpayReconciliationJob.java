@@ -33,13 +33,16 @@ class VnpayReconciliationJob {
             @Value("${relic.payment.vnpay.reconcile-enabled:false}") boolean enabled,
             @Value("${relic.payment.vnpay.tmn-code:}") String merchant,
             @Value("${relic.payment.vnpay.hash-secret:}") String secret,
-            @Value("${relic.payment.vnpay.query-ip:127.0.0.1}") String ip) {
+            @Value("${relic.payment.vnpay.query-ip:127.0.0.1}") String ip,
+            @Value("${relic.payment.vnpay.pay-url:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}") String payUrl) {
         this.payments=payments; this.service=service; this.signer=signer;
         this.enabled=enabled; this.merchant=merchant; this.secret=secret; this.ip=ip;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).followRedirects(HttpClient.Redirect.NEVER).build());
         factory.setReadTimeout(Duration.ofSeconds(5));
-        // Chỉ Sandbox; không gửi secret/chữ ký tới URL tùy ý.
-        client=builder.clone().requestFactory(factory).baseUrl("https://sandbox.vnpayment.vn").build();
+        // Chỉ Sandbox; base-url QueryDR suy từ host của pay-url để khớp đúng cổng đang cấu hình
+        // (vnpayment.vn hoặc vnpaytest.vn), không gửi secret/chữ ký tới URL tùy ý.
+        String base = java.net.URI.create(payUrl).resolve("/").toString().replaceAll("/$", "");
+        client=builder.clone().requestFactory(factory).baseUrl(base).build();
     }
     @Scheduled(fixedDelayString="${relic.payment.vnpay.reconcile-delay-ms:60000}")
     public void check() {

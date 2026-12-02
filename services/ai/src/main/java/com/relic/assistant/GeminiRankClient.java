@@ -1,37 +1,35 @@
 package com.relic.assistant;
 
+import com.openai.errors.OpenAIIoException;
+import com.openai.errors.OpenAIServiceException;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.template.NoOpTemplateRenderer;
+import org.springframework.ai.template.TemplateRenderer;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
 
 /**
- * Gọi HTTP trực tiếp tới endpoint Gemini tương thích OpenAI, xoay nhiều API key và chịu lỗi.
- * Giữ nguyên định dạng prompt/response mà AiRanker/SelectionParser đang dùng: nhận 2 prompt
- * (system + user), trả về đúng chuỗi content của message trợ lý.
+ * Gọi model Gemini qua Spring AI {@link ChatClient} (tương thích OpenAI), xoay nhiều API key
+ * và chịu lỗi. Giữ nguyên định dạng prompt/response mà {@link AiRanker}/{@link SelectionParser}
+ * đang dùng: nhận 2 prompt (system + user), trả về đúng chuỗi content của message trợ lý.
  */
 @Component
 class GeminiRankClient {
-    // Ngân sách thời gian cho cả chuỗi thử; nhỏ hơn read-timeout 12s của backend→service và
-    // AbortSignal.timeout(16000) của frontend, để kịp rơi về FILTER thay vì để backend tự timeout.
+    // Ngân sách thời gian cho cả chuỗi thử; nhỏ hơn AbortSignal.timeout(16000) của frontend,
+    // để kịp rơi về FILTER thay vì để frontend/backend tự timeout.
     private static final Duration TOTAL_BUDGET = Duration.ofSeconds(13);
     // Backoff ngắn cho 5xx trên cùng một key: ~300ms rồi ~800ms (tối đa 2 lần).
     private static final long[] BACKOFF_MS = {300L, 800L};
+    // Không parse cú pháp StringTemplate ({...}) trong prompt người dùng / mô tả vật phẩm.
+    private static final TemplateRenderer NO_OP_TEMPLATE_RENDERER = new NoOpTemplateRenderer();
 
-    private final RestClient http;
+    private final AiClientConfig.ChatClientFactory chatClients;
     private final KeyRotator keys;
-    private final String model;
 
-    GeminiRankClient(RestClient http,
-                     KeyRotator keys,
-                     @Value("${relic.ai.model:gemma-3-27b-it}") String model) {
-        // RestClient đã cấu hình baseUrl + timeout ở AiClientConfig; chỉ gắn Authorization theo key xoay từng request.
-        this.http = http;
+    GeminiRankClient(AiClientConfig.ChatClientFactory chatClients, KeyRotator keys) {
+        this.chatClients = chatClients;
         this.keys = keys;
-        this.model = model;
     }
 
     /** RuntimeException báo hết key/hết budget để AiController rơi về 503 → backend trả FILTER. */
@@ -40,32 +38,25 @@ class GeminiRankClient {
     }
 
     /**
-     * Gọi model với system/user prompt, xoay key và phân loại lỗi theo yêu cầu đã chốt:
+     * Gọi model qua Spring AI {@link ChatClient} với system/user prompt, xoay key và phân loại lỗi:
      * 429 → xoay key ngay; 5xx → backoff tối đa 2 lần trên cùng key rồi xoay key; 401/403 → loại key.
-     * Hết key hoặc hết budget → ném AiUnavailableException (KHÔNG rò lỗi lạ ra controller).
+     * Hết key hoặc hết budget → ném {@link AiUnavailableException} (KHÔNG rò lỗi lạ ra controller).
      */
     String complete(String systemPrompt, String userPrompt) {
         long deadline = System.nanoTime() + TOTAL_BUDGET.toNanos();
         List<String> active = keys.activeKeysSnapshot();
         if (active.isEmpty()) throw new AiUnavailableException("Không còn API key khả dụng");
-        Map<String, Object> body = Map.of(
-                "model", model,
-                "temperature", 0.1,
-                // Tắt "thinking" của Gemini 2.5: tác vụ chỉ là chọn vài ID, không cần suy luận sâu.
-                // Có reasoning thì Flash chậm 5-14s và nuốt token; tắt đi còn ~1s, trả text ngay.
-                "reasoning_effort", "none",
-                "max_tokens", 512,
-                "messages", List.of(
-                        Map.of("role", "system", "content", systemPrompt),
-                        Map.of("role", "user", "content", userPrompt)));
 
         for (String key : active) {
             if (System.nanoTime() > deadline) break;
             // 5xx: thử lại trên cùng key với backoff ngắn; các lỗi khác thoát vòng này ngay.
             for (int attempt = 0; attempt <= BACKOFF_MS.length; attempt++) {
                 if (System.nanoTime() > deadline) break;
-                Outcome outcome = callOnce(body, key);
-                if (outcome.content != null) { keys.markSuccess(key); return outcome.content; }
+                Outcome outcome = callOnce(systemPrompt, userPrompt, key);
+                if (outcome.content != null) {
+                    keys.markSuccess(key);
+                    return outcome.content;
+                }
                 if (outcome.kind == Kind.SERVER_ERROR) {
                     if (attempt < BACKOFF_MS.length) {
                         long wait = BACKOFF_MS[attempt];
@@ -90,45 +81,37 @@ class GeminiRankClient {
         static Outcome of(Kind kind) { return new Outcome(kind, null); }
     }
 
-    @SuppressWarnings("unchecked")
-    private Outcome callOnce(Map<String, Object> body, String key) {
+    private Outcome callOnce(String systemPrompt, String userPrompt, String key) {
         try {
-            // baseUrl kết thúc bằng /v1beta/openai nên URI phải là "chat/completions" (KHÔNG có "/" đầu).
-            // Để handler mặc định ném RestClientResponseException khi 4xx/5xx; phân loại ở catch.
-            Map<String, Object> resp = http.post()
-                    .uri("chat/completions")
-                    .header("Authorization", "Bearer " + key)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(Map.class);
-            String content = extractContent(resp);
-            return content != null ? Outcome.ok(content) : Outcome.of(Kind.TRANSIENT);
-        } catch (org.springframework.web.client.RestClientResponseException ex) {
-            int status = ex.getStatusCode().value();
-            if (status == 429) return Outcome.of(Kind.RATE_LIMIT);
-            if (status == 401 || status == 403) return Outcome.of(Kind.BAD_KEY);
-            if (ex.getStatusCode().is5xxServerError()) return Outcome.of(Kind.SERVER_ERROR);
-            return Outcome.of(Kind.TRANSIENT);
-        } catch (org.springframework.web.client.ResourceAccessException ex) {
-            // Timeout đọc / lỗi kết nối: coi như lỗi tạm, xoay sang key kế.
-            return Outcome.of(Kind.TRANSIENT);
+            ChatClient client = chatClients.forKey(key);
+            String content = client.prompt()
+                    .templateRenderer(NO_OP_TEMPLATE_RENDERER)
+                    .system(systemPrompt)
+                    .user(userPrompt)
+                    .call()
+                    .content();
+            return content != null && !content.isBlank() ? Outcome.ok(content) : Outcome.of(Kind.TRANSIENT);
         } catch (RuntimeException ex) {
-            // Parse body hỏng hoặc lỗi khác: lỗi tạm.
-            return Outcome.of(Kind.TRANSIENT);
+            return Outcome.of(classify(ex));
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private static String extractContent(Map<String, Object> resp) {
-        if (resp == null) return null;
-        Object choices = resp.get("choices");
-        if (!(choices instanceof List<?> list) || list.isEmpty()) return null;
-        if (!(list.get(0) instanceof Map<?, ?> first)) return null;
-        Object message = first.get("message");
-        if (!(message instanceof Map<?, ?> msg)) return null;
-        Object content = msg.get("content");
-        return content instanceof String s ? s : null;
+    private static Kind classify(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof OpenAIServiceException serviceEx) {
+                int status = serviceEx.statusCode();
+                if (status == 429) return Kind.RATE_LIMIT;
+                if (status == 401 || status == 403) return Kind.BAD_KEY;
+                if (status >= 500 && status < 600) return Kind.SERVER_ERROR;
+                return Kind.TRANSIENT;
+            }
+            if (t instanceof OpenAIIoException) {
+                // Timeout đọc / lỗi kết nối: coi như lỗi tạm, xoay sang key kế.
+                return Kind.TRANSIENT;
+            }
+        }
+        // Parse body hỏng hoặc lỗi khác: lỗi tạm.
+        return Kind.TRANSIENT;
     }
 
     private static void sleep(long ms) {

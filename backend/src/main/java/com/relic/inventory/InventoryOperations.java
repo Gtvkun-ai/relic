@@ -12,6 +12,8 @@ public interface InventoryOperations {
 
     InventorySnapshot initializeStock(UUID productId, int onHand);
 
+    InventorySnapshot restock(UUID productId, int quantity);
+
     InventorySnapshot getStock(UUID productId);
 
     InventorySnapshot reserve(UUID productId, int quantity);

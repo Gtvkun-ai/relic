@@ -45,5 +45,6 @@ public class VnpayPayment {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getNextCheckAt() { return nextCheckAt; }
     public Instant getSettledAt() { return settledAt; }
+    public String getProviderTransactionNo() { return providerTransactionNo; }
     public String getResponseCode() { return responseCode; }
 }

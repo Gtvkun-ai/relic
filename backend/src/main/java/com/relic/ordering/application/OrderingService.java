@@ -5,12 +5,14 @@ import com.relic.cart.CartOperations;
 import com.relic.catalog.CatalogProducts;
 import com.relic.catalog.LimitedEditions;
 import com.relic.identity.IdentityContext;
+import com.relic.identity.IdentityEmailDirectory;
 import com.relic.inventory.InventoryOperationException;
 import com.relic.inventory.InventoryOperations;
 import com.relic.ordering.domain.Order;
 import com.relic.ordering.OrderPayments;
 import com.relic.ordering.OrderPaymentException;
 import com.relic.ordering.domain.OrderLineSnapshot;
+import com.relic.ordering.domain.OrderStatus;
 import com.relic.ordering.events.OrderCancelled;
 import com.relic.ordering.events.OrderConfirmed;
 import com.relic.ordering.events.OrderPlaced;
@@ -18,6 +20,7 @@ import com.relic.ordering.infrastructure.OrderRepository;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,7 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Application service/orchestrator cho Ordering.
@@ -57,6 +63,7 @@ public class OrderingService implements OrderPayments {
     private final InventoryOperations inventory;
     private final LimitedEditions limitedEditions;
     private final IdentityContext identityContext;
+    private final IdentityEmailDirectory emailDirectory;
     private final ApplicationEventPublisher domainEvents;
 
     public OrderingService(
@@ -66,6 +73,7 @@ public class OrderingService implements OrderPayments {
             InventoryOperations inventory,
             LimitedEditions limitedEditions,
             IdentityContext identityContext,
+            IdentityEmailDirectory emailDirectory,
             ApplicationEventPublisher domainEvents
     ) {
         this.orders = orders;
@@ -74,6 +82,7 @@ public class OrderingService implements OrderPayments {
         this.inventory = inventory;
         this.limitedEditions = limitedEditions;
         this.identityContext = identityContext;
+        this.emailDirectory = emailDirectory;
         this.domainEvents = domainEvents;
     }
 
@@ -158,6 +167,43 @@ public class OrderingService implements OrderPayments {
     @PreAuthorize("hasAnyRole('ADMIN','MERCHANT')")
     public List<OrderingModels.OrderView> allOrders() {
         return orders.findAllByOrderByCreatedAtDesc().stream().map(this::toView).toList();
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasAnyRole('ADMIN','MERCHANT')")
+    public OrderingModels.AdminOrderPage adminOrders(OrderStatus status, int requestedPage, int requestedSize) {
+        var page = Math.max(requestedPage, 0);
+        var size = Math.min(Math.max(requestedSize, 1), 100);
+        var idPage = orders.findAdminOrderIds(status, PageRequest.of(page, size));
+        var ids = idPage.getContent();
+        if (ids.isEmpty()) {
+            return new OrderingModels.AdminOrderPage(List.of(), idPage.getNumber(), idPage.getSize(),
+                    idPage.getTotalElements(), idPage.getTotalPages());
+        }
+        Map<UUID, Order> byId = orders.findDetailedByIdIn(ids).stream()
+                .collect(Collectors.toMap(Order::getId, Function.identity()));
+        List<Order> ordered = ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
+        var buyerIds = ordered.stream().map(Order::getOwnerId).collect(Collectors.toSet());
+        Map<UUID, String> emails = emailDirectory.emailsOf(buyerIds);
+        var items = ordered.stream()
+                .map(order -> toAdminView(order, emails.get(order.getOwnerId())))
+                .toList();
+        return new OrderingModels.AdminOrderPage(
+                items,
+                idPage.getNumber(),
+                idPage.getSize(),
+                idPage.getTotalElements(),
+                idPage.getTotalPages()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasAnyRole('ADMIN','MERCHANT')")
+    public OrderingModels.AdminOrderView adminOrder(UUID orderId) {
+        var order = orders.findDetailedById(orderId)
+                .orElseThrow(() -> OrderingException.orderNotFound(orderId));
+        var buyerEmail = emailDirectory.emailOf(order.getOwnerId()).orElse(null);
+        return toAdminView(order, buyerEmail);
     }
 
     /** Job gọi với mỗi order một transaction; khóa row để không tranh chấp với payment start. */
@@ -377,17 +423,7 @@ public class OrderingService implements OrderPayments {
     }
 
     private OrderingModels.OrderView toView(Order order) {
-        var items = order.getItems().stream()
-                .map(item -> new OrderingModels.ItemView(
-                        item.getProductId(),
-                        item.getProductSlug(),
-                        item.getProductName(),
-                        item.getUnitPrice(),
-                        item.getCurrency(),
-                        item.getQuantity(),
-                        item.lineTotal()
-                ))
-                .toList();
+        var items = toItemViews(order);
         return new OrderingModels.OrderView(
                 order.getId(),
                 order.getSourceCartId(),
@@ -401,5 +437,39 @@ public class OrderingService implements OrderPayments {
                 order.getConfirmedAt(),
                 order.getCancelledAt()
         );
+    }
+
+    private OrderingModels.AdminOrderView toAdminView(Order order, String buyerEmail) {
+        return new OrderingModels.AdminOrderView(
+                order.getId(),
+                order.getSourceCartId(),
+                order.getOwnerId(),
+                buyerEmail,
+                order.getStatus().name(),
+                order.getCurrency(),
+                order.getSubtotal(),
+                order.getVersion(),
+                order.isOnlinePaymentStarted(),
+                order.getReservationExpiresAt(),
+                toItemViews(order),
+                order.getCreatedAt(),
+                order.getUpdatedAt(),
+                order.getConfirmedAt(),
+                order.getCancelledAt()
+        );
+    }
+
+    private List<OrderingModels.ItemView> toItemViews(Order order) {
+        return order.getItems().stream()
+                .map(item -> new OrderingModels.ItemView(
+                        item.getProductId(),
+                        item.getProductSlug(),
+                        item.getProductName(),
+                        item.getUnitPrice(),
+                        item.getCurrency(),
+                        item.getQuantity(),
+                        item.lineTotal()
+                ))
+                .toList();
     }
 }

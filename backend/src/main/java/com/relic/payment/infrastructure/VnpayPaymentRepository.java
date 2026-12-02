@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface VnpayPaymentRepository extends JpaRepository<VnpayPayment, UUID> {
+    Optional<VnpayPayment> findByOrderId(UUID orderId);
     Optional<VnpayPayment> findByOrderIdAndOwnerId(UUID orderId, UUID ownerId);
     java.util.List<VnpayPayment> findByStatusOrderByCreatedAtAscIdAsc(VnpayPayment.Status status, org.springframework.data.domain.Pageable page);
     Optional<VnpayPayment> findByTxnRefAndOwnerId(String txnRef, UUID ownerId);

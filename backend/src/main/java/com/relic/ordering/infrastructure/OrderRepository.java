@@ -1,6 +1,9 @@
 package com.relic.ordering.infrastructure;
 
 import com.relic.ordering.domain.Order;
+import com.relic.ordering.domain.OrderStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -8,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +30,15 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     @EntityGraph(attributePaths = "items")
     List<Order> findAllByOrderByCreatedAtDesc();
+
+    // Phân trang 2 bước (ID trước, EntityGraph sau) để tránh Hibernate fetch-join phân trang trên RAM.
+    @Query(value = "select o.id from RelicOrder o where (:status is null or o.status = :status) order by o.createdAt desc",
+            countQuery = "select count(o) from RelicOrder o where (:status is null or o.status = :status)")
+    Page<UUID> findAdminOrderIds(@Param("status") OrderStatus status, Pageable pageable);
+
+    @EntityGraph(attributePaths = "items")
+    @Query("select o from RelicOrder o where o.id in :ids order by o.createdAt desc")
+    List<Order> findDetailedByIdIn(@Param("ids") Collection<UUID> ids);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from RelicOrder o where o.id = :id")

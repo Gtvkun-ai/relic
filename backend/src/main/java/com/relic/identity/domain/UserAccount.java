@@ -80,8 +80,28 @@ public class UserAccount {
         roles.add(Objects.requireNonNull(role));
     }
 
+    /** Gỡ vai trò phụ (ví dụ MERCHANT); luôn giữ CUSTOMER để tài khoản còn hợp lệ. */
+    public void revokeRole(UserRole role) {
+        Objects.requireNonNull(role);
+        if (role == UserRole.CUSTOMER) {
+            throw new IllegalArgumentException("Cannot revoke base CUSTOMER role");
+        }
+        roles.remove(role);
+        if (!roles.contains(UserRole.CUSTOMER)) {
+            roles.add(UserRole.CUSTOMER);
+        }
+    }
+
     public void disable() {
         status = AccountStatus.DISABLED;
+    }
+
+    public void suspend() {
+        status = AccountStatus.SUSPENDED;
+    }
+
+    public void activate() {
+        status = AccountStatus.ACTIVE;
     }
 
     public boolean isActive() {

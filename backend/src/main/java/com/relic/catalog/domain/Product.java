@@ -112,6 +112,8 @@ public class Product {
 
     public void archive() { this.status = ProductStatus.ARCHIVED; }
 
+    public void activate() { this.status = ProductStatus.ACTIVE; }
+
     @PrePersist
     void onCreate() {
         var now = Instant.now();

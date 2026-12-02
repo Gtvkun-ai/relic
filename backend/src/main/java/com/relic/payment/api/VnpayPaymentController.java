@@ -30,8 +30,17 @@ public class VnpayPaymentController {
     }
 
     @GetMapping("/admin/pending")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public java.util.List<VnpayPaymentService.PendingReview> pending(@RequestParam(defaultValue="0") int page) {
         return service.pendingReview(page);
+    }
+
+    @GetMapping("/admin/orders/{orderId}")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('ADMIN','MERCHANT')")
+    public ResponseEntity<VnpayPaymentService.AdminPaymentDetail> adminPaymentForOrder(@PathVariable UUID orderId) {
+        return service.adminPaymentForOrder(orderId)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
     @GetMapping("/vnpay/configured")
     public Map<String, Boolean> configured() { return Map.of("configured", service.configured()); }

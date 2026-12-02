@@ -178,6 +178,73 @@ class InventoryPostgresIntegrationTest {
         assertThat(stored.getVersion()).isEqualTo(1L);
     }
 
+    @Test
+    void restockIncreasesOnHandAndAvailableKeepingReservedAndOptimisticLockVersion() {
+        var productId = UUID.randomUUID();
+        activeLimitedProduct(productId, 10);
+
+        var initial = inventory.initializeStock(productId, 5);
+        var reserved = inventory.reserve(productId, 2);
+        var restocked = inventory.restock(productId, 4);
+
+        assertThat(restocked.onHand()).isEqualTo(9);
+        assertThat(restocked.reserved()).isEqualTo(2);
+        assertThat(restocked.available()).isEqualTo(7);
+        assertThat(restocked.version()).isGreaterThan(reserved.version());
+        assertThat(initial.version()).isLessThan(restocked.version());
+    }
+
+    @Test
+    void restockEnforcesEditionLimitAndPositiveQuantity() {
+        var productId = UUID.randomUUID();
+        activeLimitedProduct(productId, 10);
+        inventory.initializeStock(productId, 8);
+
+        assertThatThrownBy(() -> inventory.restock(productId, 3))
+                .isInstanceOfSatisfying(InventoryOperationException.class, ex ->
+                        assertThat(ex.getReason()).isEqualTo(EDITION_LIMIT_EXCEEDED));
+
+        assertThatThrownBy(() -> inventory.restock(productId, 0))
+                .isInstanceOfSatisfying(InventoryOperationException.class, ex ->
+                        assertThat(ex.getReason()).isEqualTo(InventoryOperationException.Reason.INVALID_QUANTITY));
+
+        assertThat(inventory.getStock(productId).onHand()).isEqualTo(8);
+    }
+
+    @Test
+    void restockRejectsStaleVersionUnderConcurrentUpdate() throws Exception {
+        var productId = UUID.randomUUID();
+        activeLimitedProduct(productId, 20);
+        inventory.initializeStock(productId, 5);
+
+        var afterRead = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<Throwable> tx = () -> {
+                try {
+                    transactionTemplate.executeWithoutResult(status -> {
+                        var item = inventoryRepository.findByProductId(productId).orElseThrow();
+                        await(afterRead);
+                        item.restock(3);
+                        inventoryRepository.saveAndFlush(item);
+                    });
+                    return null;
+                } catch (Throwable failure) {
+                    return failure;
+                }
+            };
+            var first = executor.submit(tx);
+            var second = executor.submit(tx);
+            var results = java.util.Arrays.asList(first.get(), second.get());
+            assertThat(results.stream().filter(java.util.Objects::isNull).toList()).hasSize(1);
+            assertThat(results.stream().filter(java.util.Objects::nonNull).toList()).singleElement()
+                    .satisfies(f -> assertThat(causeChainContains(f, OptimisticLockingFailureException.class)).isTrue());
+        }
+
+        var stored = inventory.getStock(productId);
+        assertThat(stored.onHand()).isEqualTo(8);
+        assertThat(stored.version()).isEqualTo(1L);
+    }
+
     private void activeLimitedProduct(UUID productId, int editionSize) {
         when(catalogProducts.findActiveProduct(productId)).thenReturn(Optional.of(
                 new CatalogProducts.ProductReference(productId, true, editionSize)

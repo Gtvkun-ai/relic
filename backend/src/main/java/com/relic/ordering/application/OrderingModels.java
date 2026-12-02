@@ -29,6 +29,40 @@ public final class OrderingModels {
         }
     }
 
+    public record AdminOrderView(
+            UUID orderId,
+            UUID sourceCartId,
+            UUID buyerId,
+            String buyerEmail,
+            String status,
+            String currency,
+            BigDecimal subtotal,
+            long version,
+            boolean onlinePaymentStarted,
+            Instant reservationExpiresAt,
+            List<ItemView> items,
+            Instant createdAt,
+            Instant updatedAt,
+            Instant confirmedAt,
+            Instant cancelledAt
+    ) {
+        public AdminOrderView {
+            items = List.copyOf(items);
+        }
+    }
+
+    public record AdminOrderPage(
+            List<AdminOrderView> items,
+            int page,
+            int size,
+            long totalItems,
+            int totalPages
+    ) {
+        public AdminOrderPage {
+            items = List.copyOf(items);
+        }
+    }
+
     public record ItemView(
             UUID productId,
             String slug,

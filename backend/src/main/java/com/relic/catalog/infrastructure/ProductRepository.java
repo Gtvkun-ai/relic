@@ -25,6 +25,9 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
             countQuery = "select count(p) from Product p where (:status is null or p.status = :status)")
     Page<Product> adminPage(@Param("status") ProductStatus status, Pageable pageable);
 
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "collection")
+    java.util.List<Product> findAllByOrderByCreatedAtDesc();
+
     long countByStatus(ProductStatus status);
 
     Optional<Product> findBySlugAndStatus(String slug, ProductStatus status);

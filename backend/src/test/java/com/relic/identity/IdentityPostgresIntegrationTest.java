@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -113,6 +114,125 @@ class IdentityPostgresIntegrationTest {
     void protectedEndpointRejectsMissingBearerToken() throws Exception {
         mockMvc.perform(get("/api/v1/auth/me"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void adminCanRevokeMerchantPreservingCustomerAndCannotRevokeAdminSelf() throws Exception {
+        register("seller@example.com", "password-123");
+        var seller = accounts.findByEmail("seller@example.com").orElseThrow();
+
+        var admin = UserAccount.register("admin@example.com", passwordEncoder.encode("admin-pass-123"));
+        admin.grantRole(UserRole.ADMIN);
+        admin.grantRole(UserRole.MERCHANT);
+        accounts.saveAndFlush(admin);
+        var adminToken = login("admin@example.com", "admin-pass-123");
+
+        // Cấp MERCHANT cho seller
+        mockMvc.perform(post("/api/v1/admin/identity/users/{id}/merchant", seller.getId())
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles").value(org.hamcrest.Matchers.containsInAnyOrder("CUSTOMER", "MERCHANT")));
+
+        // Gỡ MERCHANT -> giữ nguyên CUSTOMER
+        mockMvc.perform(delete("/api/v1/admin/identity/users/{id}/merchant", seller.getId())
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles").value(org.hamcrest.Matchers.contains("CUSTOMER")));
+
+        // Chặn tự gỡ quyền trên tài khoản ADMIN
+        mockMvc.perform(delete("/api/v1/admin/identity/users/{id}/merchant", admin.getId())
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void adminCanSuspendAndReactivateUserAndSuspendedUserCannotLogin() throws Exception {
+        register("violator@example.com", "password-123");
+        var violator = accounts.findByEmail("violator@example.com").orElseThrow();
+
+        var admin = UserAccount.register("admin@example.com", passwordEncoder.encode("admin-pass-123"));
+        admin.grantRole(UserRole.ADMIN);
+        accounts.saveAndFlush(admin);
+        var adminToken = login("admin@example.com", "admin-pass-123");
+
+        // Khóa tài khoản -> SUSPENDED
+        mockMvc.perform(post("/api/v1/admin/identity/users/{id}/status", violator.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"SUSPENDED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUSPENDED"));
+
+        // Đăng nhập bị chặn khi đang SUSPENDED
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"violator@example.com\",\"password\":\"password-123\"}"))
+                .andExpect(status().isUnauthorized());
+
+        // Mở khóa -> ACTIVE -> đăng nhập lại thành công
+        mockMvc.perform(post("/api/v1/admin/identity/users/{id}/status", violator.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"ACTIVE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"violator@example.com\",\"password\":\"password-123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.account.status").value("ACTIVE"));
+
+        // Admin không được tự khóa chính mình
+        mockMvc.perform(post("/api/v1/admin/identity/users/{id}/status", admin.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"SUSPENDED\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void adminUserListSupportsEmailRoleStatusFiltersAndPagination() throws Exception {
+        register("alice@relic.vn", "password-123");
+        register("bob@relic.vn", "password-123");
+        register("charlie@other.com", "password-123");
+
+        var bob = accounts.findByEmail("bob@relic.vn").orElseThrow();
+        bob.grantRole(UserRole.MERCHANT);
+        accounts.saveAndFlush(bob);
+
+        var charlie = accounts.findByEmail("charlie@other.com").orElseThrow();
+        charlie.suspend();
+        accounts.saveAndFlush(charlie);
+
+        var admin = UserAccount.register("admin@relic.vn", passwordEncoder.encode("admin-pass-123"));
+        admin.grantRole(UserRole.ADMIN);
+        accounts.saveAndFlush(admin);
+        var adminToken = login("admin@relic.vn", "admin-pass-123");
+
+        mockMvc.perform(get("/api/v1/admin/identity/users")
+                        .param("email", "relic.vn")
+                        .param("page", "0")
+                        .param("size", "2")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.items.length()").value(2));
+
+        mockMvc.perform(get("/api/v1/admin/identity/users")
+                        .param("role", "MERCHANT")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].email").value("bob@relic.vn"));
+
+        mockMvc.perform(get("/api/v1/admin/identity/users")
+                        .param("status", "SUSPENDED")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[0].email").value("charlie@other.com"));
     }
 
     private String register(String email, String password) throws Exception {

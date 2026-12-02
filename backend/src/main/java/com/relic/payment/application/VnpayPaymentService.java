@@ -41,12 +41,39 @@ public class VnpayPaymentService {
     public record StartResponse(UUID orderId, String txnRef, String status, String paymentUrl) { }
     public record StatusResponse(UUID orderId, String txnRef, String status, long amountVnd, String responseCode) { }
     public record PendingReview(UUID orderId, String txnRef, long amountVnd, java.time.Instant createdAt, java.time.Instant nextCheckAt) {}
+    public record AdminPaymentDetail(
+            UUID orderId,
+            String txnRef,
+            String status,
+            long amountVnd,
+            String providerTransactionNo,
+            String responseCode,
+            java.time.Instant createdAt,
+            java.time.Instant nextCheckAt,
+            java.time.Instant settledAt
+    ) {}
     @Transactional(readOnly = true)
     @PreAuthorize("hasRole('ADMIN')")
     public java.util.List<PendingReview> pendingReview(int page) {
         if (page < 0 || page > 10000) throw new PaymentException("INVALID_PAGE", "Invalid page");
         return payments.findByStatusOrderByCreatedAtAscIdAsc(VnpayPayment.Status.PENDING, org.springframework.data.domain.PageRequest.of(page,50)).stream()
                 .map(p -> new PendingReview(p.getOrderId(),p.getTxnRef(),p.getAmountVnd(),p.getCreatedAt(),p.getNextCheckAt())).toList();
+    }
+
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasAnyRole('ADMIN','MERCHANT')")
+    public java.util.Optional<AdminPaymentDetail> adminPaymentForOrder(UUID orderId) {
+        return payments.findByOrderId(orderId).map(p -> new AdminPaymentDetail(
+                p.getOrderId(),
+                p.getTxnRef(),
+                p.getStatus().name(),
+                p.getAmountVnd(),
+                p.getProviderTransactionNo(),
+                p.getResponseCode(),
+                p.getCreatedAt(),
+                p.getNextCheckAt(),
+                p.getSettledAt()
+        ));
     }
     public record IpnResponse(String RspCode, String Message) { }
     public record ReturnResult(String txnRef, boolean validSignature, String responseCode) { }
@@ -164,9 +191,14 @@ public class VnpayPaymentService {
                 query.getOrDefault("vnp_ResponseCode", ""));
     }
     public String frontendUrl() { return frontendUrl; }
+    // Chỉ chấp nhận cổng VNPAY sandbox chính thống (chống trỏ pay-url tới host lạ / SSRF).
+    // VNPAY có 2 domain sandbox hợp lệ tùy đợt cấp merchant: vnpayment.vn và vnpaytest.vn.
+    private static final java.util.Set<String> ALLOWED_PAY_URLS = java.util.Set.of(
+            "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+            "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html");
     public boolean configured() {
         return validCredentials()
-                && "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html".equals(payUrl)
+                && ALLOWED_PAY_URLS.contains(payUrl)
                 && validRedirect(returnUrl) && validRedirect(frontendUrl);
     }
     private boolean validCredentials() {

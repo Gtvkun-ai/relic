@@ -2,11 +2,14 @@ package com.relic.ordering.api;
 
 import com.relic.ordering.application.OrderingModels;
 import com.relic.ordering.application.OrderingService;
+import com.relic.ordering.domain.OrderStatus;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -24,7 +27,20 @@ public class OrderingController {
     }
 
     @GetMapping("/admin")
-    List<OrderingModels.OrderView> allOrders() { return orderingService.allOrders(); }
+    @PreAuthorize("hasAnyRole('ADMIN','MERCHANT')")
+    OrderingModels.AdminOrderPage allOrders(
+            @RequestParam(required = false) OrderStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return orderingService.adminOrders(status, page, size);
+    }
+
+    @GetMapping("/admin/{orderId}")
+    @PreAuthorize("hasAnyRole('ADMIN','MERCHANT')")
+    OrderingModels.AdminOrderView adminOrder(@PathVariable UUID orderId) {
+        return orderingService.adminOrder(orderId);
+    }
 
     @PostMapping("/checkout")
     @ResponseStatus(HttpStatus.CREATED)
@@ -48,7 +64,7 @@ public class OrderingController {
     }
 
     /**
-     * V5 chưa có payment provider thật. Endpoint này đại diện cho bước downstream đã xác nhận giao dịch;
+     * Endpoint xác nhận giao dịch thủ công/ngoại tuyến;
      * chỉ MERCHANT/ADMIN được gọi, CUSTOMER tuyệt đối không thể tự đánh dấu order thành CONFIRMED.
      */
     @PostMapping("/{orderId}/confirm")

@@ -60,6 +60,14 @@ public class InventoryOperationException extends RuntimeException {
         );
     }
 
+    public static InventoryOperationException restockEditionLimitExceeded(UUID productId, int resultingOnHand, int editionSize) {
+        return new InventoryOperationException(
+                Reason.EDITION_LIMIT_EXCEEDED,
+                productId,
+                "Restocked stock " + resultingOnHand + " exceeds edition size " + editionSize + " for product: " + productId
+        );
+    }
+
     public static InventoryOperationException notFound(UUID productId) {
         return new InventoryOperationException(
                 Reason.INVENTORY_NOT_FOUND,
