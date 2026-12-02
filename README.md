@@ -38,8 +38,15 @@ Nền tảng thương mại điện tử ấn bản giới hạn xây dựng the
   <img src="https://img.shields.io/badge/Vite-8.3-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite 8" />
   <img src="https://img.shields.io/badge/Testcontainers-150%20Tests-25A162?style=for-the-badge&logo=docker&logoColor=white" alt="150 Tests" />
   <img src="https://img.shields.io/badge/OpenTelemetry-Prometheus%20%2B%20Grafana-F46800?style=for-the-badge&logo=prometheus&logoColor=white" alt="Observability" />
-  <img src="https://img.shields.io/badge/Deploy-VPS%20%2B%20Cloudflare-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="VPS + Cloudflare" />
   <img src="https://img.shields.io/badge/DevSecOps-CodeQL%20%2B%20Trivy-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="DevSecOps" />
+</p>
+
+<!-- Row 4: Ba tầng triển khai — cùng một codebase -->
+<p align="center">
+  <img src="https://img.shields.io/badge/Docker%20Compose-13%20Services-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Compose 13 services" />
+  <img src="https://img.shields.io/badge/VPS%20Azure-Live%2024%2F7-0078D4?style=for-the-badge&logo=microsoftazure&logoColor=white" alt="VPS Azure" />
+  <img src="https://img.shields.io/badge/Cloudflare%20Pages-Edge%20CDN-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Cloudflare Pages" />
+  <img src="https://img.shields.io/badge/Named%20Tunnel-Custom%20Domain-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Named Tunnel" />
 </p>
 
 [Live Demo](#-live-deployments) · [Kiến trúc](#-2-kiến-trúc-hệ-thống) · [Điểm nhấn kỹ thuật](#-4-điểm-nhấn-kỹ-thuật-cốt-lõi) · [Tính năng](#-5-tính-năng-theo-vai-trò) · [Quickstart](#-7-hướng-dẫn-chạy-dự-án) · [Triển khai](#-8-triển-khai-cloud--internet) · [Kiểm thử & CI/CD](#-9-kiểm-thử-tự-động--devsecops) · [ADRs](#-10-tài-liệu-kiến-trúc--adr)
@@ -79,12 +86,12 @@ Nền tảng thương mại điện tử ấn bản giới hạn xây dựng the
 
 ## 🖼 1. Giao diện thực tế (Obsidian & Gold Vault)
 
-### Storefront — Trải nghiệm nhà sưu tầm
+### Storefront & Spring AI Concierge — Trải nghiệm nhà sưu tầm
 | Trang chủ — Spotlight Showcase (`#/home`) | Kho lưu trữ & Lọc bộ sưu tập (`#/catalog`) |
 | :---: | :---: |
 | ![RELIC Home](docs/ui-evidence/screenshots/01-home.jpg) | ![RELIC Catalog](docs/ui-evidence/screenshots/02-catalog.jpg) |
-| **Hồ sơ ấn bản & Chứng thực (`#/product/:slug`)** | **Lịch phát hành giới hạn (`#/drops`)** |
-| ![RELIC Product Detail](docs/ui-evidence/screenshots/03-product-detail.jpg) | ![RELIC Drops](docs/ui-evidence/screenshots/05-limited-drops.jpg) |
+| **Hồ sơ ấn bản & Chứng thực (`#/product/:slug`)** | **Cố vấn sưu tầm riêng — Spring AI (`mode: AI`)** |
+| ![RELIC Product Detail](docs/ui-evidence/screenshots/03-product-detail.jpg) | ![RELIC Spring AI Concierge](docs/ui-evidence/screenshots/ai-collector-assistant.jpg) |
 
 ### Admin Back Office Suite — Vận hành trọn vòng đời
 | Tổng quan Quản trị — 6 KPI trực tiếp (`#/admin`) | Kho hàng — `on_hand` / `reserved` / `available` & Restock (`#/admin/inventory`) |
