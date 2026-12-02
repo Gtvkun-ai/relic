@@ -42,9 +42,27 @@ Nền tảng thương mại điện tử ấn bản giới hạn xây dựng the
   <img src="https://img.shields.io/badge/DevSecOps-CodeQL%20%2B%20Trivy-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="DevSecOps" />
 </p>
 
-[Kiến trúc](#-2-kiến-trúc-hệ-thống) · [Điểm nhấn kỹ thuật](#-4-điểm-nhấn-kỹ-thuật-cốt-lõi) · [Tính năng](#-5-tính-năng-theo-vai-trò) · [Quickstart](#-7-hướng-dẫn-chạy-dự-án) · [Triển khai VPS + Cloudflare](#-8-triển-khai-vps--cloudflare-dual-domain) · [Kiểm thử & CI/CD](#-9-kiểm-thử-tự-động--devsecops) · [ADRs](#-10-tài-liệu-kiến-trúc--adr)
+[Live Demo](#-live-deployments) · [Kiến trúc](#-2-kiến-trúc-hệ-thống) · [Điểm nhấn kỹ thuật](#-4-điểm-nhấn-kỹ-thuật-cốt-lõi) · [Tính năng](#-5-tính-năng-theo-vai-trò) · [Quickstart](#-7-hướng-dẫn-chạy-dự-án) · [Triển khai](#-8-triển-khai-cloud--internet) · [Kiểm thử & CI/CD](#-9-kiểm-thử-tự-động--devsecops) · [ADRs](#-10-tài-liệu-kiến-trúc--adr)
 
 </div>
+
+---
+
+## 🔴 Live Deployments
+
+> **Cùng một codebase — ba mô hình triển khai đang chạy thật trên Internet.**
+
+| Môi trường | Link | Vai trò |
+| :--- | :--- | :--- |
+| **🖥️ Production (VPS Azure)** | **[relic-85-211-248-166.sslip.io](https://relic-85-211-248-166.sslip.io)** | Full 13 dịch vụ (Core + 3 microservice + Postgres×3 + Redis + RabbitMQ + Kafka + Mailpit) trên 1 VM Ubuntu, HTTPS 24/7 |
+| **📑 API Docs (Swagger)** | [/swagger-ui.html](https://relic-85-211-248-166.sslip.io/swagger-ui.html) | Tài liệu OpenAPI 3 tương tác, có nút Authorize dán JWT |
+| **🌍 Frontend Edge (Cloudflare Pages)** | [relic-vn.pages.dev](https://relic-vn.pages.dev) | Build tĩnh React trên CDN toàn cầu (dual-domain) |
+| **🔌 Backend API (Named Tunnel + domain)** | [api.relic-vn.de5.net](https://api.relic-vn.de5.net/api/v1/health) | Cloudflare Named Tunnel + custom domain cho Core API |
+| **💻 Local (demo thường)** | `http://localhost:5173` | Docker Compose trên máy dev — xem [Quickstart](#-7-hướng-dẫn-chạy-dự-án) |
+
+**Tài khoản thử:** đăng ký mới trực tiếp, hoặc Google Sign-In. *(Tài khoản admin demo cấp riêng khi bảo vệ.)*
+
+> ⚙️ Backend ở VPS/local cần Docker đang chạy. Frontend Pages là CDN tĩnh, luôn online kể cả khi backend tạm dừng.
 
 ---
 
@@ -61,13 +79,21 @@ Nền tảng thương mại điện tử ấn bản giới hạn xây dựng the
 
 ## 🖼 1. Giao diện thực tế (Obsidian & Gold Vault)
 
+### Storefront — Trải nghiệm nhà sưu tầm
 | Trang chủ — Spotlight Showcase (`#/home`) | Kho lưu trữ & Lọc bộ sưu tập (`#/catalog`) |
 | :---: | :---: |
 | ![RELIC Home](docs/ui-evidence/screenshots/01-home.jpg) | ![RELIC Catalog](docs/ui-evidence/screenshots/02-catalog.jpg) |
 | **Hồ sơ ấn bản & Chứng thực (`#/product/:slug`)** | **Lịch phát hành giới hạn (`#/drops`)** |
 | ![RELIC Product Detail](docs/ui-evidence/screenshots/03-product-detail.jpg) | ![RELIC Drops](docs/ui-evidence/screenshots/05-limited-drops.jpg) |
 
-*(Xem đầy đủ bộ ảnh kiểm chứng desktop & mobile tại [docs/ui-evidence/README.md](docs/ui-evidence/README.md).)*
+### Admin Back Office Suite — Vận hành trọn vòng đời
+| Tổng quan Quản trị — 6 KPI trực tiếp (`#/admin`) | Kho hàng — `on_hand` / `reserved` / `available` & Restock (`#/admin/inventory`) |
+| :---: | :---: |
+| ![RELIC Admin Dashboard](docs/ui-evidence/screenshots/admin-01-dashboard.jpg) | ![RELIC Admin Inventory](docs/ui-evidence/screenshots/admin-03-inventory.jpg) |
+| **Chi tiết Đơn hàng — Buyer, Timeline & Thanh toán (`#/admin/orders`)** | **Quản lý Người dùng — Lọc, Merchant 2 chiều & Khoá tài khoản (`#/admin/users`)** |
+| ![RELIC Order Modal](docs/ui-evidence/screenshots/admin-05-order-modal.jpg) | ![RELIC Admin Users](docs/ui-evidence/screenshots/admin-06-users.jpg) |
+
+*(Xem trọn bộ 30 ảnh kiểm chứng Desktop, Mobile và toàn bộ 11 màn hình Admin tại [docs/ui-evidence/README.md](docs/ui-evidence/README.md).)*
 
 ---
 
