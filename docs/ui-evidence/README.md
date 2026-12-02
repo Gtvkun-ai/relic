@@ -2,10 +2,10 @@
 
 ## Phạm vi chụp
 
-- Chụp trực tiếp trên stack Docker đầy đủ (`relic-frontend:5173` + `relic-backend:8080` + hạ tầng PostgreSQL/Redis/RabbitMQ/Kafka/AI) vào ngày **02/12/2026** bằng Playwright Chromium.
-- **Desktop Storefront & Guest:** `1440 × 900 px` (16 ảnh + `desktop-home.jpg`), trạng thái `VAULT LIVE` đồng bộ tồn kho thành công.
+- Chụp trực tiếp trên VPS triển khai thực tế tại `https://relic-85-211-248-166.sslip.io` vào ngày **02/12/2026** bằng Playwright Chromium (bộ storefront mới, **Spring AI Collector Assistant `mode: AI`** và **Admin Back Office Suite**).
+- **Desktop Storefront & Spring AI:** `1440 × 900 px`, trạng thái `VAULT LIVE` đồng bộ tồn kho thành công, ảnh thật (poster/figure) + kết quả thực tế `Gợi ý theo sở thích bằng Spring AI.` (`ai-collector-assistant.jpg`).
 - **Mobile Responsive:** `400 × 820 px @2x` (2 ảnh `#/home` và `#/catalog`).
-- **Admin Back Office Suite (đăng nhập tài khoản Admin demo):** `1440 × 900 px` (11 ảnh) — gồm đầy đủ màn hình Dashboard tổng quan, Sản phẩm 2 chiều (form Sửa điền sẵn), Kho hàng (`on_hand / reserved / available` + Restock), Đơn hàng + Modal chi tiết (Buyer, Timeline, Thanh toán), Người dùng (lọc, Cấp/Gỡ Merchant, Khoá/Mở), Drops, Analytics, Catalog GraphQL, Báo cáo PDF và Đối soát VNPay.
+- **Admin Back Office Suite (đăng nhập tài khoản Admin trên VPS):** `1440 × 900 px` — Dashboard 6 KPI, Sản phẩm 2 chiều (form Sửa điền sẵn), Kho hàng (`on_hand / reserved / available` + Restock), Đơn hàng + Modal chi tiết (Buyer, Timeline 3 bước, giao dịch **VNPay Sandbox `SUCCEEDED`** mã phản hồi `00`), Người dùng (lọc, Cấp/Gỡ Merchant, Khoá/Mở), Drops, Analytics, Catalog GraphQL, Báo cáo PDF và Đối soát VNPay.
 
 ---
 
@@ -36,6 +36,7 @@
 | 3 | `#/product/godzilla-minus-one-poster` | Chi tiết sản phẩm & gallery | 1440 × 900 | [03-product-detail.jpg](screenshots/03-product-detail.jpg) |
 | 4 | `#/collections` | Danh sách bộ sưu tập | 1440 × 900 | [04-collections.jpg](screenshots/04-collections.jpg) |
 | 5 | `#/drops` | Limited Drops | 1440 × 900 | [05-limited-drops.jpg](screenshots/05-limited-drops.jpg) |
+| 5b | `#/home` (AI) | Cố vấn sưu tầm riêng — Spring AI (`mode: AI`) | 1440 × 900 | [ai-collector-assistant.jpg](screenshots/ai-collector-assistant.jpg) |
 | 6 | `#/login` | Đăng nhập (Password + Google) | 1440 × 900 | [06-login.jpg](screenshots/06-login.jpg) |
 | 7 | `#/register` | Tạo tài khoản | 1440 × 900 | [07-register.jpg](screenshots/07-register.jpg) |
 | 8 | `#/account` | Account — phiên khách | 1440 × 900 | [08-account-guest.jpg](screenshots/08-account-guest.jpg) |
