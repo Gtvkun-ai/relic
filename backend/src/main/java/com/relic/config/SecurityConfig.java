@@ -35,7 +35,9 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationConverter jwtAuthenticationConverter,
-            @Value("${RELIC_MANAGEMENT_PORT:-1}") int managementPort
+            @Value("${RELIC_MANAGEMENT_PORT:-1}") int managementPort,
+            @Value("${springdoc.api-docs.enabled:true}") boolean apiDocsEnabled,
+            @Value("${springdoc.swagger-ui.enabled:true}") boolean swaggerUiEnabled
     ) throws Exception {
         http
                 // V3 dùng Bearer token stateless, không dùng cookie authentication -> CSRF không áp dụng cho API này.
@@ -43,34 +45,44 @@ public class SecurityConfig {
                 .cors(cors -> {
                 })
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(authorize -> authorize
-                        // V18: chỉ Prometheus/health trên cổng quản trị nội bộ, không mở qua API port.
-                        .requestMatchers(request -> managementPort > 0 && request.getLocalPort()==managementPort
-                                && "GET".equals(request.getMethod())
-                                && (request.getRequestURI().equals("/actuator/prometheus") || request.getRequestURI().equals("/actuator/health")
-                                || request.getRequestURI().startsWith("/actuator/health/"))).permitAll()
-                        .requestMatchers("/actuator", "/actuator/**").denyAll()
-                        .requestMatchers("/api/v1/health").permitAll()
-                        // V16: endpoint nội bộ xác thực service token ngay tại controller.
-                        .requestMatchers(HttpMethod.GET, "/internal/v1/notification/email/*").permitAll()
-                        // GraphQL quản trị: chặn ngay tại HTTP, kể cả truy vấn introspection.
-                        .requestMatchers("/api/v1/admin/graphql", "/api/v1/admin/graphql/**").hasAnyRole("ADMIN", "MERCHANT")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn", "/api/v1/payments/vnpay/return").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/config").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
-                                "/api/v1/auth/google").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/analytics/trending").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/analytics/views/**").hasRole("CUSTOMER")
-                        .requestMatchers("/api/v1/admin/analytics").hasAnyRole("ADMIN", "MERCHANT")
-                        // Catalog read-model, Drops, Certificates vẫn public.
-                        .requestMatchers(HttpMethod.GET,
-                                "/api/v1/products", "/api/v1/products/**",
-                                "/api/v1/collections", "/api/v1/collections/**",
-                                "/api/v1/drops", "/api/v1/drops/**",
-                                "/api/v1/certificates", "/api/v1/certificates/**",
-                                "/api/v1/inventory/**"
-                        ).permitAll()
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(authorize -> {
+                    // V18: chỉ Prometheus/health trên cổng quản trị nội bộ, không mở qua API port.
+                    authorize
+                            .requestMatchers(request -> managementPort > 0 && request.getLocalPort()==managementPort
+                                    && "GET".equals(request.getMethod())
+                                    && (request.getRequestURI().equals("/actuator/prometheus") || request.getRequestURI().equals("/actuator/health")
+                                    || request.getRequestURI().startsWith("/actuator/health/"))).permitAll()
+                            .requestMatchers("/actuator", "/actuator/**").denyAll()
+                            .requestMatchers("/api/v1/health").permitAll();
+                    // Swagger / OpenAPI: chỉ mở khi bật qua SWAGGER_ENABLED (tắt trên production).
+                    if (swaggerUiEnabled) {
+                        authorize.requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    }
+                    if (apiDocsEnabled) {
+                        authorize.requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll();
+                    }
+                    authorize
+                            // V16: endpoint nội bộ xác thực service token ngay tại controller.
+                            .requestMatchers(HttpMethod.GET, "/internal/v1/notification/email/*").permitAll()
+                            // GraphQL quản trị: chặn ngay tại HTTP, kể cả truy vấn introspection.
+                            .requestMatchers("/api/v1/admin/graphql", "/api/v1/admin/graphql/**").hasAnyRole("ADMIN", "MERCHANT")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn", "/api/v1/payments/vnpay/return").permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/v1/auth/config").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
+                                    "/api/v1/auth/google").permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/v1/analytics/trending").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/v1/analytics/views/**").hasRole("CUSTOMER")
+                            .requestMatchers("/api/v1/admin/analytics").hasAnyRole("ADMIN", "MERCHANT")
+                            // Catalog read-model, Drops, Certificates vẫn public.
+                            .requestMatchers(HttpMethod.GET,
+                                    "/api/v1/products", "/api/v1/products/**",
+                                    "/api/v1/collections", "/api/v1/collections/**",
+                                    "/api/v1/drops", "/api/v1/drops/**",
+                                    "/api/v1/certificates", "/api/v1/certificates/**",
+                                    "/api/v1/inventory/**"
+                            ).permitAll()
+                            .anyRequest().authenticated();
+                })
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)));
 

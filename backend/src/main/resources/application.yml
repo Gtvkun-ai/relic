@@ -155,6 +155,13 @@ spring:
 server:
   port: ${PORT:8080}
 
+# OpenAPI / Swagger UI: bật mặc định cho demo, đặt SWAGGER_ENABLED=false trên production để tắt hoàn toàn.
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+
 # RELIC-specific configuration nằm ngoài namespace spring.* để ownership rõ ràng.
 relic:
   ai:
