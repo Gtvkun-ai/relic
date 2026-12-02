@@ -117,6 +117,7 @@ flowchart LR
 | **Cache & Messaging** | Redis 8 (Typed Jackson JSON Serializer, SHA-256 Search Key, Fail-Open), RabbitMQ 4 (Publisher Confirms), Apache Kafka (Partition Key `productId`), Transactional Outbox |
 | **AI Microservice** | **Spring AI `2.0.3`** (`spring-ai-starter-model-openai` — `OpenAiChatModel` + `ChatClient` per-key + `NoOpTemplateRenderer`), Gemini 2.5 Flash (`reasoning_effort=none`), `KeyRotator` đa key, Resilience4j CircuitBreaker `2.3.0` |
 | **Query, Payment & PDF** | Spring GraphQL (Admin Catalog Read-Model + Depth/Page Limits), VNPay Gateway `2.1.0` (`HMAC-SHA512`, IPN, QueryDR), VietQR (`vietqr 1.2.0`), JasperReports `7.0.6` (PDF Unicode) |
+| **API Docs** | SpringDoc OpenAPI 3 — Swagger UI (`/swagger-ui.html`, `/v3/api-docs`) có nút Authorize dán JWT Bearer, tắt được trên production qua `SWAGGER_ENABLED` |
 | **Frontend** | React `19.2`, TypeScript `6.0`, Vite `8.3`, Oxlint `1.81`, Playwright `1.65`, Cloudflare Wrangler `4` |
 | **Observability** | Spring Boot Actuator (cổng quản trị tách biệt), Micrometer Prometheus, OpenTelemetry OTLP, Grafana Dashboards + Alert Rules |
 | **Testing & DevSecOps** | JUnit 5, Mockito, **Testcontainers** (PostgreSQL, Redis, RabbitMQ, Kafka), `ModularArchitectureTest`, GitHub Actions (`ci.yml`, `codeql.yml`, `release.yml`), **Trivy** container vulnerability gate |
@@ -261,9 +262,20 @@ Xem hướng dẫn chi tiết nạp biến môi trường PowerShell, thiết l�
 
 ---
 
-## 🌐 8. Triển khai VPS + Cloudflare (Dual-Domain Architecture)
+## 🌐 8. Triển khai Cloud / Internet
 
-RELIC được thiết kế sẵn cho mô hình triển khai thực tế tách biệt **2 tên miền (Frontend Edge + Backend API VPS)**:
+### Bản demo đang chạy (VPS Azure — single-domain HTTPS)
+
+> 🔗 **Live:** [`https://relic-85-211-248-166.sslip.io`](https://relic-85-211-248-166.sslip.io) · Swagger: [`/swagger-ui.html`](https://relic-85-211-248-166.sslip.io/swagger-ui.html)
+
+- Toàn bộ **13 dịch vụ** (Core + 3 microservice + PostgreSQL×3 + Redis + RabbitMQ + Kafka + Mailpit) chạy bằng Docker Compose trên **1 VM Azure (Ubuntu, ~2.4/8 GB RAM)**.
+- HTTPS tự động qua `sslip.io` + reverse proxy TLS; frontend tĩnh và API cùng domain (nginx proxy `/api/`).
+- **VNPay Sandbox IPN thật** gọi trực tiếp về domain HTTPS công khai → đơn tự chốt `SUCCEEDED → CONFIRMED` + cấp COA.
+- **Spring AI** xoay 9 Gemini key; Google Sign-In cấu hình Authorized Origin cho domain VPS.
+
+### Mô hình thiết kế sẵn (Dual-Domain: Frontend Edge + Backend API)
+
+RELIC cũng được thiết kế sẵn cho mô hình triển khai tách biệt **2 tên miền (Frontend Edge + Backend API VPS)**:
 
 - **Domain Frontend (Cloudflare):** Build tĩnh `frontend/dist` triển khai lên **Cloudflare Pages / Wrangler** (`VITE_API_BASE_URL` trỏ về domain API, không chứa bất kỳ secret nào ở client).
 - **Domain API (VPS Staging — [infra/docker-compose.staging.yml](infra/docker-compose.staging.yml)):**
@@ -288,6 +300,12 @@ cmd /c "backend\mvnw.cmd -f services\ai\pom.xml clean test"
 cd frontend
 npm run lint
 npm run build
+
+# 4. Frontend E2E (Playwright — luồng storefront, đăng ký/đăng nhập, giỏ hàng & checkout)
+#    Yêu cầu backend + frontend đang chạy; E2E_BASE_URL mặc định http://localhost:5173
+cd frontend
+npx playwright install chromium
+npm run test:e2e
 ```
 
 ### Đường ống CI / DevSecOps ([.github/workflows/](.github/workflows/))
