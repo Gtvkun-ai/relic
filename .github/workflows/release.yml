@@ -114,7 +114,7 @@ jobs:
           retention-days: 30
       # Chỉ đăng nhập sau khi tất cả image đã qua scan. Push đúng image vừa quét, không rebuild.
       - name: Login GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -149,7 +149,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: relic-release
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
