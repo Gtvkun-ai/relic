@@ -17,6 +17,7 @@ import {
 import { AdminReportsPanel } from './AdminReportsPanel'
 import { AdminAnalyticsPanel, TrendingPanel, useProductView } from './AnalyticsPanels'
 import { CollectorAssistantPanel } from './CollectorAssistantPanel'
+import { PromotionSection, SupportContacts, SupportWidget } from './StorefrontEnhancements'
 import VietQrPaymentPanel from './VietQrPaymentPanel'
 import { clearSession, postAuth, readSession, saveSession, sessionExpiresAt, SESSION_EXPIRED, type AccountView, type AuthResult } from './auth'
 import hero from './assets/relic-gallery-hero.webp'
@@ -95,7 +96,12 @@ const artworkForCollection = (slug: string, index: number, products: CatalogProd
 }
 const money = (n: number, currency = 'VND') => new Intl.NumberFormat('vi-VN', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n)
 const navigate = (path: string) => { window.location.hash = '#/' + path.replace(/^\/+/, '') }
-function getPage() { const hash = window.location.hash.replace(/^#\/?/, ''); return hash || 'home' }
+function getHashSearch() {
+  const hash = window.location.hash.replace(/^#\/?/, '')
+  const queryStart = hash.indexOf('?')
+  return queryStart < 0 ? '' : new URLSearchParams(hash.slice(queryStart + 1)).get('q') ?? ''
+}
+function getPage() { const hash = window.location.hash.replace(/^#\/?/, ''); return hash.split('?')[0] || 'home' }
 const role = (auth: AuthResult | null, key: string) => !!auth?.account.roles.includes(key)
 const paymentStatusMeta = (status?: string) => {
   switch (status) {
@@ -220,6 +226,15 @@ function App() {
 }
 function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth: (value: AuthResult | null) => void; expired: boolean }) {
   const [page, setPage] = useState(getPage)
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try { return localStorage.getItem('relic-theme') === 'light' ? 'light' : 'dark' }
+    catch { return 'dark' }
+  })
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.documentElement.style.colorScheme = theme
+    try { localStorage.setItem('relic-theme', theme) } catch { /* Theme still works for this page session. */ }
+  }, [theme])
   const shopRoute = page === 'catalog' || page.startsWith('catalog/')
   const navIsActive = (route: 'home' | 'catalog' | 'collections' | 'drops') => {
     if (route === 'catalog') return shopRoute || page.startsWith('product/')
@@ -251,7 +266,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   const [stockUpdated, setStockUpdated] = useState<number | null>(null)
   const stockSequence = useRef(0)
   const [adminProducts, setAdminProducts] = useState<AdminProduct[]>([])
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(getHashSearch)
   const [catalogPage, setCatalogPage] = useState(0)
   const [catalogRevision, setCatalogRevision] = useState(0)
   const [catalogResult, setCatalogResult] = useState<{key: string; data: CatalogPage | null; error: boolean} | null>(null)
@@ -279,11 +294,22 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const paymentReturn = useMemo(() => new URLSearchParams(window.location.search).get('vnpayReturn'), [])
 
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const query = search.trim()
+    const target = `#/catalog${query ? `?q=${encodeURIComponent(query)}` : ''}`
+    setSearch(query)
+    setCatalogPage(0)
+    setMobileMenuOpen(false)
+    if (window.location.hash === target) setCatalogRevision(revision => revision + 1)
+    else window.location.hash = target
+  }
+
   useEffect(() => {
     const listener = () => {
       setPage(getPage())
       setCatalogPage(0)
-      setSearch('')
+      setSearch(getHashSearch())
       setMobileMenuOpen(false)
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
     }
@@ -656,7 +682,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
   const heading = (over: string, title: string, desc?: string) => <div className="page-heading"><p className="eyebrow">{over}</p><h1>{title}</h1>{desc && <p>{desc}</p>}</div>
   const priceTotal = cart?.totals?.[0]
   const showVaultStatus = catalogRoute || ['home', 'admin/inventory'].includes(page) || page.startsWith('product/')
-  return <div className="app-shell">
+  return <div className="app-shell" data-theme={theme}>
     <div className="announcement">
       <div className="announcement-copy"><strong>PRIVATE VAULT OPEN</strong><span>— ẤN BẢN ĐÁNH SỐ ĐỘC BẢN · CHỨNG NHẬN XÁC THỰC CHÍNH HÃNG</span></div>
       {showVaultStatus ? (
@@ -680,12 +706,20 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
         <a href="#/collections" className={navIsActive('collections') ? 'is-active' : undefined} aria-current={navIsActive('collections') ? 'page' : undefined}>Bộ sưu tập</a>
         <a href="#/drops" className={navIsActive('drops') ? 'is-active' : undefined} aria-current={navIsActive('drops') ? 'page' : undefined}>Đợt phát hành</a>
       </nav>
+      <form className="header-search" role="search" onSubmit={submitSearch}>
+        <label className="visually-hidden" htmlFor="header-product-search">Tìm sản phẩm</label>
+        <input id="header-product-search" type="search" value={search} maxLength={100} onChange={event => setSearch(event.target.value)} placeholder="Tìm ấn bản, nghệ sĩ..." />
+        <button type="submit" aria-label="Tìm kiếm">⌕</button>
+      </form>
       <div className="header-actions">
         {auth && role(auth, 'CUSTOMER') && <span className="header-desktop-only"><NoticeLink key={auth.account.id} auth={auth}/></span>}
         <a className="header-desktop-only" href="#/orders">Đơn hàng</a>
         {merchant && <a className="header-desktop-only header-admin-link" href="#/admin">Quản trị</a>}
         <a className="header-cart-link" href="#/cart">Giỏ <b>{cart?.totalQuantity ?? 0}</b></a>
         <a className="header-desktop-only" href="#/account">{auth ? 'Tài khoản' : 'Đăng nhập'}</a>
+        <button type="button" className="theme-toggle" aria-label={`Chuyển sang giao diện ${theme === 'dark' ? 'sáng' : 'tối'}`} aria-pressed={theme === 'light'} title={theme === 'dark' ? 'Bật giao diện sáng' : 'Bật giao diện tối'} onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')}>
+          <span aria-hidden="true">{theme === 'dark' ? '☼' : '☾'}</span><span className="theme-toggle-label">{theme === 'dark' ? 'Sáng' : 'Tối'}</span>
+        </button>
         <button type="button" className="mobile-menu-btn" aria-label="Mở menu điều hướng" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)}>☰</button>
       </div>
     </header>
@@ -722,6 +756,11 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
             <span className="brand" style={{ fontSize: 22 }}><span className="brand-row">RELIC<span>✳</span></span></span>
             <button type="button" className="mobile-drawer-close" aria-label="Đóng menu" onClick={() => setMobileMenuOpen(false)}>×</button>
           </div>
+          <form className="mobile-search" role="search" onSubmit={submitSearch}>
+            <label className="visually-hidden" htmlFor="mobile-product-search">Tìm sản phẩm</label>
+            <input id="mobile-product-search" type="search" value={search} maxLength={100} onChange={event => setSearch(event.target.value)} placeholder="Tìm ấn bản, nghệ sĩ..." />
+            <button type="submit" aria-label="Tìm kiếm">⌕</button>
+          </form>
           <div className="mobile-drawer-links">
             <a href="#/home" className={navIsActive('home') ? 'is-active' : undefined} onClick={() => setMobileMenuOpen(false)}>Trang chủ <span>↗</span></a>
             <a href="#/catalog" className={navIsActive('catalog') ? 'is-active' : undefined} onClick={() => setMobileMenuOpen(false)}>Kho lưu trữ <span>↗</span></a>
@@ -788,6 +827,19 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
           <span>✦ CHỨNG CHỈ COA KÈM SERIAL</span>
           <span>✦ NIÊM PHONG CHUẨN LƯU TRỮ</span>
         </div>
+        <section className="section collection-shortcuts" aria-labelledby="home-collections-heading">
+          <div className="section-title">
+            <div><p className="eyebrow">ARCHIVE / BROWSE</p><h2 id="home-collections-heading">Khám phá theo bộ sưu tập.</h2></div>
+            <a href="#/collections">TẤT CẢ BỘ SƯU TẬP →</a>
+          </div>
+          <div className="collection-shortcut-grid">
+            {collections.slice(0, 6).map((collection, index) => <a className="collection-shortcut" href={`#/catalog/${collection.slug}`} key={collection.slug}>
+              <span>ARCHIVE / {String(index + 1).padStart(2, '0')}</span><strong>{collection.name}</strong><b aria-hidden="true">↗</b>
+            </a>)}
+            {collections.length === 0 && <a className="collection-shortcut collection-shortcut-all" href="#/collections"><span>CURATED ARCHIVE</span><strong>Duyệt bộ sưu tập RELIC</strong><b aria-hidden="true">↗</b></a>}
+          </div>
+        </section>
+        <PromotionSection/>
         <section className="section">
           <div className="section-title">
             <div><p className="eyebrow">01 / SELECTED LOTS</p><h2>Tuyển chọn từ Kho lưu trữ.</h2></div>
@@ -964,7 +1016,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
     <footer className="site-footer">
       <a className="footer-brand" href="#/home"><span className="brand-row">RELIC<span>✳</span></span></a>
       <p>PRIVATE COLLECTIBLE VAULT · NUMBERED EDITIONS</p>
-      <div>
+      <div className="site-footer-links">
         <a href="#/catalog">Kho lưu trữ</a>
         <a href="#/collections">Bộ sưu tập</a>
         <a href="#/drops">Đợt phát hành</a>
@@ -979,11 +1031,13 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
         {admin && <a href="#/admin/users">Users</a>}
         {admin && <a href="#/admin/reports">Reports</a>}
       </div>
+      <SupportContacts onOpenChat={() => window.dispatchEvent(new Event('relic-support-open'))}/>
       <small>
         <span>● ARCHIVE {health === 'UP' ? 'ONLINE' : health}</span>
         <span>© RELIC PRIVATE VAULT 2026</span>
       </small>
     </footer>
+    <SupportWidget/>
   </div>
 }
 
