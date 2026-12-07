@@ -2843,6 +2843,77 @@ button:disabled {
   font-size: 10px;
 }
 
+.support-concierge-body {
+  min-height: 170px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.support-login-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--vault-line-gold);
+  border-radius: 10px;
+  background: var(--vault-surface-2);
+}
+
+.support-login-invite h3 { margin: 0; font-size: 15px; }
+.support-login-invite p { margin: 0; color: var(--vault-muted); font-size: 12px; line-height: 1.6; }
+
+.support-concierge-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.support-concierge-form label { color: var(--vault-ivory-soft); font-size: 11px; }
+
+.support-concierge-form textarea,
+.support-concierge-form input[type="number"] {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--vault-line-strong);
+  border-radius: 8px;
+  background: var(--vault-bg);
+  color: var(--vault-ivory);
+  font-size: 12px;
+}
+
+.support-concierge-form textarea { min-height: 64px; resize: vertical; }
+
+.support-concierge-form label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.support-concierge-form .primary-btn { justify-content: center; }
+.support-concierge-form p[role="alert"] { margin: 0; color: var(--vault-gold-bright); font-size: 11px; }
+
+.support-quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 12px;
+}
+
+.support-quick-links a {
+  padding: 6px 9px;
+  border: 1px solid var(--vault-line-gold);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--vault-gold-bright);
+  font-size: 10px;
+  text-decoration: none;
+}
+
+.support-quick-links a:hover { border-color: var(--vault-gold-bright); }
+
 @media (max-width: 1220px) {
   .site-header { gap: 12px; }
   .site-header nav { gap: 0; }
@@ -2922,6 +2993,8 @@ button:disabled {
 :root[data-theme="light"] .auth-form select,
 :root[data-theme="light"] .collector-form textarea,
 :root[data-theme="light"] .collector-form input[type="number"],
+:root[data-theme="light"] .support-concierge-form textarea,
+:root[data-theme="light"] .support-concierge-form input[type="number"],
 :root[data-theme="light"] .support-chat-form input { background: #fffdf8; }
 :root[data-theme="light"] .mono-id { background: #eee9de; }
 :root[data-theme="light"] .admin-bar { background: #eee9de; }
