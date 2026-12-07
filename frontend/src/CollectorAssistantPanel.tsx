@@ -3,7 +3,7 @@ import { authenticatedFetch, type AuthResult } from './auth'
 
 const base = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'
 type Candidate = { id: string; slug: string; name: string; price: number; currency: string; limitedEdition: boolean; editionSize: number | null }
-type Result = { mode: 'AI' | 'FILTER' | 'NO_MATCH'; products: Candidate[] }
+type Result = { mode: 'AI' | 'FILTER' | 'NO_MATCH' | 'NEED_CONTEXT'; products: Candidate[] }
 
 // V17: chỉ render dữ liệu đã được Core xác thực; không render HTML hay giá do model sinh.
 export function CollectorAssistantPanel({ auth }: { auth: AuthResult | null }) {
@@ -46,7 +46,7 @@ export function CollectorAssistantPanel({ auth }: { auth: AuthResult | null }) {
       <button className="primary-btn" disabled={busy || !preference.trim()}>{busy ? 'ĐANG TÌM…' : 'GỢI Ý SẢN PHẨM'}</button>
       {error && <p role="alert">{error}</p>}
       {result && <div aria-live="polite">
-        <p>{result.mode === 'AI' ? 'Gợi ý theo sở thích bằng Spring AI.' : result.mode === 'FILTER' ? 'Đang dùng bộ lọc Catalog (AI chưa khả dụng). Thứ tự theo giá tăng dần.' : 'Không có sản phẩm phù hợp bộ lọc.'}</p>
+        <p>{result.mode === 'AI' ? 'Gợi ý theo sở thích bằng Spring AI.' : result.mode === 'FILTER' ? 'Đang dùng bộ lọc Catalog (AI chưa khả dụng). Xếp hạng theo mức khớp tên, mô tả và bộ sưu tập.' : result.mode === 'NEED_CONTEXT' ? 'Hãy thêm chủ đề hoặc nhân vật bạn yêu thích để nhận gợi ý phù hợp.' : 'Không có sản phẩm khớp với chủ đề này.'}</p>
         {result.mode === 'AI' && result.products.length === 0 && <p>AI không tìm được ứng viên phù hợp. Hãy thử thay đổi sở thích.</p>}
         {result.products.map(p => <div className="line-item" key={p.id}><div><h3><a href={`#/product/${p.slug}`}>{p.name} ↗</a></h3><small>{p.limitedEdition ? `Phiên bản giới hạn · ${p.editionSize ?? '—'} bản phát hành` : 'Phiên bản thường'}</small></div><strong>{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: p.currency }).format(p.price)}</strong></div>)}
         <p className="subnote">Giá tại thời điểm truy vấn. Kiểm tra tồn kho, lịch Drop và giá cuối cùng trước khi đặt hàng.</p>

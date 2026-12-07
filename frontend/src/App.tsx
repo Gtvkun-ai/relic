@@ -1037,7 +1037,7 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
         <span>© RELIC PRIVATE VAULT 2026</span>
       </small>
     </footer>
-    <SupportWidget/>
+    <SupportWidget apiBaseUrl={base} auth={auth}/>
   </div>
 }
 

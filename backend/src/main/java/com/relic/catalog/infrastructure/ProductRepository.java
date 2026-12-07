@@ -39,6 +39,7 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     Optional<Product> findByIdAndStatus(UUID id, ProductStatus status);
 
     // V17: ràng buộc ngân sách, tiền tệ và phiên bản giới hạn ngay tại DB.
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "collection")
     @Query("""
             select p from Product p where p.status = :status and p.currency = 'VND'
               and p.price <= :budget and (:limitedOnly = false or p.limitedEdition = true)

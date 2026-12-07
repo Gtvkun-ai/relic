@@ -11,8 +11,10 @@ COPY . .
 # Trong Docker mặc định dùng "" để gọi relative /api/v1/... qua Nginx reverse proxy (tránh lỗi CORS).
 ARG VITE_API_BASE_URL=
 ARG VITE_GOOGLE_CLIENT_ID=
+ARG VITE_RELIC_SUPPORT_ZALO_URL=https://zaloapp.com/qr/p/prrcfb5w20x7
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID}
+ENV VITE_RELIC_SUPPORT_ZALO_URL=${VITE_RELIC_SUPPORT_ZALO_URL}
 
 RUN npm run build
 

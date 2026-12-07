@@ -20,11 +20,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
+import java.text.Normalizer;
 
 /** V17: Core giữ quyền lọc sản phẩm và dữ liệu giá. Service AI chỉ trả thứ tự UUID. */
 @Service
 public class CollectorAssistant {
     private static final BigDecimal MAX_BUDGET = new BigDecimal("1000000000000");
+    private static final Set<String> GENERIC_PREFERENCE_TERMS = Set.of(
+            "qua", "tang", "gift", "gifts", "for", "friend", "friends", "female", "woman", "women", "girl", "girls",
+            "cho", "ban", "nu", "nam", "nguoi", "nhan", "ay", "ma", "tim", "timkiem", "goi", "y", "tu", "van",
+            "nen", "mua", "chon", "phu", "hop", "voi", "ngan", "sach", "budget", "duoi", "toi", "da", "khoang",
+            "tam", "mon", "san", "pham", "vat", "an", "minh", "can", "muon", "co", "the", "la", "mot", "nao",
+            "nhe", "nha", "va", "hoac", "trieu", "tr", "m", "k", "ty", "nghin", "vnd", "usd", "d"
+    );
     private final ProductRepository products;
     private final RestClient ai;
     private final RemoteCallGuard guard;
@@ -59,18 +67,21 @@ public class CollectorAssistant {
     public record Result(String mode, List<Candidate> products) {}
     record RankRequest(String preference, List<Candidate> candidates) {}
     record Selection(List<UUID> ids) {}
+    private record ScoredCandidate(Candidate candidate, int score) {}
 
     public Result recommend(Request input) {
         if (input == null || input.preference()==null || input.preference().isBlank() || input.preference().length()>500
                 || (input.maxBudget()!=null && (input.maxBudget().signum()<=0 || input.maxBudget().compareTo(MAX_BUDGET)>0
                 || input.maxBudget().stripTrailingZeros().scale()>0)))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Sở thích 1–500 ký tự; ngân sách VND nguyên dương tối đa 1 nghìn tỷ");
+        Set<String> preferenceTerms = preferenceTerms(input.preference());
+        if (preferenceTerms.isEmpty()) return new Result("NEED_CONTEXT",List.of());
         BigDecimal budget = input.maxBudget()==null ? MAX_BUDGET : input.maxBudget();
         // Đọc PostgreSQL, không dùng cache; query kết thúc trước khi gọi HTTP tới AI.
         var candidates = products.findAssistantCandidates(ProductStatus.ACTIVE, budget, input.limitedOnly(),
                 PageRequest.of(0,24,Sort.by(Sort.Order.asc("price"), Sort.Order.asc("id"))))
                 .stream().map(p -> new Candidate(p.getId(),p.getSlug(),p.getName(),
-                        truncate(p.getDescription()),p.getPrice(),p.getCurrency(),p.isLimitedEdition(),p.getEditionSize())).toList();
+                        truncate(assistantDescription(p)),p.getPrice(),p.getCurrency(),p.isLimitedEdition(),p.getEditionSize())).toList();
         if (candidates.isEmpty()) return new Result("NO_MATCH",List.of());
         if (ai != null) {
             try {
@@ -84,8 +95,89 @@ public class CollectorAssistant {
                 // AI lỗi, quá tải hoặc trả ID không hợp lệ: chức năng lọc vẫn dùng được.
             }
         }
-        return new Result("FILTER", candidates.stream().limit(3).toList());
+        return filterByPreference(preferenceTerms, candidates);
     }
+
+    private static Result filterByPreference(Set<String> terms, List<Candidate> candidates) {
+        var ranked = candidates.stream()
+                .map(candidate -> new ScoredCandidate(candidate, score(candidate, terms)))
+                .filter(candidate -> candidate.score() > 0)
+                .sorted((left, right) -> {
+                    int relevance = Integer.compare(right.score(), left.score());
+                    if (relevance != 0) return relevance;
+                    int price = left.candidate().price().compareTo(right.candidate().price());
+                    return price != 0 ? price : left.candidate().id().compareTo(right.candidate().id());
+                })
+                .limit(3)
+                .map(ScoredCandidate::candidate)
+                .toList();
+        return ranked.isEmpty() ? new Result("NO_MATCH",List.of()) : new Result("FILTER",ranked);
+    }
+
+    private static int score(Candidate candidate, Set<String> terms) {
+        Set<String> title = words(candidate.name());
+        Set<String> details = words(candidate.description());
+        int score = 0;
+        for (String term : terms) {
+            if (title.contains(term)) score += 5;
+            else if (details.contains(term)) score += 2;
+        }
+        return score;
+    }
+
+    private static Set<String> preferenceTerms(String preference) {
+        String normalized = normalize(preference)
+                .replaceAll("\\b\\d+(?:[.,]\\d+)?\\s*(?:ty|trieu|tr|m|k|nghin|ngan)\\b", " ")
+                .replaceAll("\\bmo hinh\\b|\\bdo choi\\b", " figure ")
+                .replaceAll("\\bhoat hinh\\b", " animated ")
+                .replaceAll("\\btranh in\\b", " poster ")
+                .replaceAll("\\bnghe thuat\\b", " art ")
+                .replaceAll("\\btrung bay\\b", " display ")
+                .replaceAll("\\btrang tri\\b", " decor ");
+        var expanded = new LinkedHashSet<String>();
+        for (String token : normalized.split("[^\\p{L}\\p{N}]+")) {
+            if (token.isBlank() || token.chars().allMatch(Character::isDigit) || GENERIC_PREFERENCE_TERMS.contains(token)) continue;
+            expanded.addAll(expand(token));
+        }
+        return Set.copyOf(expanded);
+    }
+
+    private static Set<String> expand(String term) {
+        return switch (term) {
+            case "poster", "print", "tranh" -> Set.of("poster", "print", "art", "tranh");
+            case "figure", "figures", "figurine", "vinyl", "statue", "mohinh", "tuong" ->
+                    Set.of("figure", "figures", "figurine", "vinyl", "statue", "mohinh", "tuong");
+            case "display", "decor", "decoration", "trangtri" -> Set.of("display", "decor", "figure", "poster");
+            case "anime", "manga", "animated", "animation", "cartoon", "hoathinh" ->
+                    Set.of("anime", "manga", "animated", "animation", "cartoon", "adventure");
+            case "movie", "film", "cinema", "phim" -> Set.of("movie", "film", "cinema", "poster");
+            case "game", "gaming", "trochoi" -> Set.of("game", "gaming", "street", "fighter");
+            case "kaiju", "godzilla", "ultraman", "tokusatsu", "quai" ->
+                    Set.of("kaiju", "godzilla", "ultraman", "jirahs", "hedorah", "tokusatsu");
+            case "comic", "comics", "truyen", "superhero" ->
+                    Set.of("comic", "comics", "batman", "superman", "xmen", "marvel", "dc");
+            default -> Set.of(term);
+        };
+    }
+
+    private static Set<String> words(String value) {
+        var result = new HashSet<String>();
+        for (String token : normalize(value).split("[^\\p{L}\\p{N}]+")) if (!token.isBlank()) result.add(token);
+        return result;
+    }
+
+    private static String normalize(String value) {
+        return Normalizer.normalize(value.toLowerCase(Locale.ROOT).replace('đ','d'),Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "");
+    }
+
+    private static String assistantDescription(com.relic.catalog.domain.Product product) {
+        var collection = product.getCollection();
+        if (collection == null) return product.getDescription();
+        return product.getDescription() + " " + collection.getName() + " " + collection.getSlug() + " "
+                + Objects.toString(collection.getDescription(), "");
+    }
+
     private static String truncate(String s) { return s.length()<=400 ? s : s.substring(0,400); }
     static List<Candidate> verify(Selection selection, List<Candidate> candidates) {
         if (selection==null || selection.ids()==null || selection.ids().size()>3)
