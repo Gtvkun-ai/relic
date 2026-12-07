@@ -4,7 +4,7 @@ COPY pom.xml ./
 RUN mvn -B dependency:go-offline
 COPY src ./src
 RUN mvn -B package -DskipTests
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 RUN addgroup -S relic && adduser -S relic -G relic
 COPY --from=build /app/target/relic-worker-*.jar /app/app.jar
