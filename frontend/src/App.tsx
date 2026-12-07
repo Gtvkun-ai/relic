@@ -545,7 +545,9 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
       throw error
     }
     const url = new URL(result.paymentUrl)
-    if (url.origin !== 'https://sandbox.vnpayment.vn' || url.pathname !== '/paymentv2/vpcpay.html')
+    // Khớp ALLOWED_PAY_URLS ở backend: VNPay cấp một trong hai miền sandbox tùy đợt cấp merchant.
+    const sandboxOrigins = ['https://sandbox.vnpayment.vn', 'https://sandbox.vnpaytest.vn']
+    if (!sandboxOrigins.includes(url.origin) || url.pathname !== '/paymentv2/vpcpay.html')
       throw new Error('VNPay URL không khớp miền Sandbox')
     window.location.assign(result.paymentUrl)
   })
