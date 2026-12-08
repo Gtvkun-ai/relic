@@ -132,7 +132,8 @@ public class CatalogAdminService {
             Integer editionSize,
             String primaryImageUrl,
             List<ProductImageView> images,
-            List<ProductAttributeView> attributes
+            List<ProductAttributeView> attributes,
+            String story
     ) {
         public static ProductAdminView from(
                 Product p,
@@ -157,7 +158,8 @@ public class CatalogAdminService {
                     p.getEditionSize(),
                     primaryUrl,
                     imageViews,
-                    attrViews
+                    attrViews,
+                    p.getStory()
             );
         }
     }
@@ -198,7 +200,8 @@ public class CatalogAdminService {
             BigDecimal price,
             String collectionSlug,
             Integer editionSize,
-            List<AttributeInput> attributeInputs
+            List<AttributeInput> attributeInputs,
+            String story
     ) {
         ProductCollection collection = requireActiveCollection(collectionSlug);
         String trimmedSlug = slug == null ? "" : slug.trim();
@@ -206,7 +209,7 @@ public class CatalogAdminService {
             throw new IllegalArgumentException("Slug already exists");
         }
         var saved = products.save(Product.active(
-                trimmedSlug, name, description, price, "VND", collection, true, editionSize
+                trimmedSlug, name, description, price, "VND", collection, true, editionSize, story
         ));
         List<ProductAttribute> savedAttrs = replaceAttributesInternal(saved.getId(), attributeInputs);
         return ProductAdminView.from(saved, List.of(), savedAttrs);
@@ -224,11 +227,13 @@ public class CatalogAdminService {
             BigDecimal price,
             String collectionSlug,
             Integer editionSize,
-            List<AttributeInput> attributeInputs
+            List<AttributeInput> attributeInputs,
+            String story
     ) {
         var product = products.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Product not found"));
         product.updateDetails(name, description, price);
+        product.updateStory(story);
 
         if (collectionSlug != null && !collectionSlug.isBlank()) {
             product.updateCollection(requireActiveCollection(collectionSlug.trim()));

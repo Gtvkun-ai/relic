@@ -247,6 +247,51 @@ public class LocalCatalogDemoData implements ApplicationRunner {
                 "Godzilla Minus One Poster - Timed Edition",
                 "$90 USD. Poster in lụa tham khảo; giá quy đổi demo theo mức cố định 26.000 VND/USD, kho 12 bản chỉ để minh họa.",
                 "2340000.00", posters);
+
+        seedReferenceStories();
+    }
+
+    /**
+     * Gắn "câu chuyện/nguồn gốc" do người bán tự viết cho một số vật phẩm tham khảo.
+     * Idempotent: chỉ ghi khi story còn trống, nên seed lại trên DB demo cũ không ghi đè.
+     * Nội dung hoàn toàn do con người soạn (không AI), nói về bản chất ấn bản/sưu tầm,
+     * không bịa số liệu hay ngày tháng có thật.
+     */
+    private void seedReferenceStories() {
+        setStoryIfMissing("godzilla-hedorah-soft-vinyl-set",
+                "Bộ đôi Godzilla và Hedorah được đổ mềm theo lối soft vinyl cổ điển, tôn trọng dáng vật phẩm "
+                        + "nguyên bản thời kỳ tokusatsu. Mình giữ bản này vì phần phối màu khói ở Hedorah "
+                        + "cho ra sắc độ khác nhau trên từng lượt đổ, gần như không con nào giống con nào. "
+                        + "Đặt cạnh nhau, đây là cặp hiếm khi đủ bộ trên kệ người chơi.");
+        setStoryIfMissing("ultraman-soft-vinyl-1966",
+                "Tạo hình Ultraman theo thiết kế 1966 — vai rộng, đường gân sơn tay thô mộc đúng tinh thần soft "
+                        + "vinyl đời đầu. Chỗ đáng giá nằm ở lớp sơn mặt: chỉ một nét lệch nhỏ là thần thái đổi hẳn, "
+                        + "nên bản lên nước chuẩn luôn được người chơi để dành. Một món nền tảng cho bất kỳ kệ kaiju nào.");
+        setStoryIfMissing("ultraman-jirahs-soft-vinyl",
+                "Jirahs là con quái vật 'khoác áo choàng' nổi tiếng vì chi tiết chế lại từ bộ giáp khủng long cũ, "
+                        + "và bản soft vinyl này cố tình giữ lại nét chắp vá đó. Mình thích nó vì phần vảy lưng đổ dày, "
+                        + "cầm nặng tay hơn mấy bản tái dựng sau này. Đây là lựa chọn của người sưu tầm thích sự thô ráp nguyên bản.");
+        setStoryIfMissing("street-fighter-poster",
+                "Poster Street Fighter in lụa theo từng lớp màu tách riêng, nên mảng tối lên rất sâu mà không bị bệt. "
+                        + "Bản in lụa giới hạn kiểu này không tái bản, mực đứng màu lâu và bắt sáng khác hẳn in offset. "
+                        + "Treo khung là thấy ngay chất 'arcade' của thời kỳ đối kháng kinh điển.");
+        setStoryIfMissing("batman-two-face-figure-limited",
+                "Two-Face tỉ lệ 1/6 chơi đúng vào nửa sáng–nửa tối: phần điêu khắc gương mặt hỏng được làm tỉ mỉ đến "
+                        + "từng vết nứt, đối lập hẳn nửa còn lại chỉn chu. Mình đánh giá cao bản này vì khâu sơn chuyển "
+                        + "giữa hai nửa rất khó căn, lệch một chút là mất chất nhân vật. Ấn bản giới hạn, hợp kệ trưng tâm điểm.");
+        setStoryIfMissing("harley-quinn-poison-ivy-figure-set",
+                "Bộ đôi Harley Quinn và Poison Ivy ở tỉ lệ 1/12 được tạo dáng để đứng ăn ý với nhau, không phải hai "
+                        + "tượng rời ghép lại. Điểm mình thích là tông màu đỏ-đen của Harley đặt cạnh sắc xanh thực vật của Ivy "
+                        + "làm cả cụm nổi bật trên kệ. Đủ bộ mới ra được câu chuyện, nên lẻ con thì khó mà thay thế.");
+    }
+
+    private void setStoryIfMissing(String slug, String story) {
+        productRepository.findBySlug(slug).ifPresent(product -> {
+            if (product.getStory() == null) {
+                product.updateStory(story);
+                productRepository.save(product);
+            }
+        });
     }
 
     private ProductCollection getOrCreateCollection(String slug, String name, String description) {

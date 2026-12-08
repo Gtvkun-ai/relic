@@ -32,6 +32,7 @@ export type AdminProduct = {
   slug: string
   name: string
   description: string
+  story?: string | null
   price: number
   currency: string
   status: string
@@ -173,6 +174,7 @@ export function AdminProductsPanel({
   const [formName, setFormName] = useState('')
   const [formSlug, setFormSlug] = useState('')
   const [formDescription, setFormDescription] = useState('')
+  const [formStory, setFormStory] = useState('')
   const [formPrice, setFormPrice] = useState('690000')
   const [formEdition, setFormEdition] = useState('50')
   const [formCollection, setFormCollection] = useState('print-editions')
@@ -249,6 +251,7 @@ export function AdminProductsPanel({
     setFormName(product.name)
     setFormSlug(product.slug)
     setFormDescription(product.description ?? '')
+    setFormStory(product.story ?? '')
     setFormPrice(String(product.price ?? 0))
     setFormEdition(String(product.editionSize ?? 1))
     setFormCollection(product.collectionSlug || activeCollectionOptions[0]?.slug || 'print-editions')
@@ -266,6 +269,7 @@ export function AdminProductsPanel({
     setFormName('')
     setFormSlug('')
     setFormDescription('')
+    setFormStory('')
     setFormPrice('690000')
     setFormEdition('50')
     setFormAttributes([])
@@ -396,6 +400,7 @@ export function AdminProductsPanel({
         await protectedApi<AdminProduct>(base, `admin/products/${editing.id}`, auth, 'PUT', {
           name: formName.trim(),
           description: formDescription.trim(),
+          story: formStory.trim(),
           price: Number(formPrice),
           collectionSlug: formCollection,
           editionSize: Number(formEdition),
@@ -409,6 +414,7 @@ export function AdminProductsPanel({
           slug: formSlug.trim(),
           name: formName.trim(),
           description: formDescription.trim(),
+          story: formStory.trim(),
           price: Number(formPrice),
           collectionSlug: formCollection,
           editionSize: Number(formEdition),
@@ -683,6 +689,18 @@ export function AdminProductsPanel({
                 value={formDescription}
                 onChange={e => setFormDescription(e.target.value)}
               />
+            </label>
+
+            <label>
+              Câu chuyện / Nguồn gốc vật phẩm
+              <textarea
+                rows={4}
+                maxLength={4000}
+                value={formStory}
+                onChange={e => setFormStory(e.target.value)}
+                placeholder="Xuất xứ, độ hiếm, câu chuyện thật của vật phẩm — do người bán tự viết."
+              />
+              <span className="subnote">Tùy chọn — nội dung do người bán tự viết: lý do phát hành, điều khiến vật phẩm hiếm, chi tiết đáng nhớ.</span>
             </label>
 
             <div className="admin-form-row">

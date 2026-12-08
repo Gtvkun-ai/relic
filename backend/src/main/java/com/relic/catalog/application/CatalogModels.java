@@ -51,7 +51,8 @@ public final class CatalogModels {
             Integer editionSize,
             String primaryImageUrl,
             List<ProductImageSummary> images,
-            List<ProductAttributeSummary> attributes
+            List<ProductAttributeSummary> attributes,
+            String story
     ) {
         public ProductSummary(
                 UUID id,
@@ -66,7 +67,7 @@ public final class CatalogModels {
                 Integer editionSize
         ) {
             this(id, slug, name, description, price, currency, status, collection,
-                    limitedEdition, editionSize, null, List.of(), List.of());
+                    limitedEdition, editionSize, null, List.of(), List.of(), null);
         }
     }
 

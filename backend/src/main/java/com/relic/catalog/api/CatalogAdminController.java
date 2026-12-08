@@ -63,7 +63,8 @@ public class CatalogAdminController {
             @NotNull @DecimalMin("0.00") BigDecimal price,
             @NotBlank String collectionSlug,
             @NotNull @Min(1) Integer editionSize,
-            @Valid List<AttributePayload> attributes
+            @Valid List<AttributePayload> attributes,
+            @Size(max = 4000) String story
     ) {}
 
     public record UpdateProduct(
@@ -72,7 +73,8 @@ public class CatalogAdminController {
             @NotNull @DecimalMin("0.00") BigDecimal price,
             @Size(max = 120) String collectionSlug,
             @Min(1) Integer editionSize,
-            @Valid List<AttributePayload> attributes
+            @Valid List<AttributePayload> attributes,
+            @Size(max = 4000) String story
     ) {}
 
     @GetMapping
@@ -86,7 +88,7 @@ public class CatalogAdminController {
         return adminService.create(
                 body.slug(), body.name(), body.description(),
                 body.price(), body.collectionSlug(), body.editionSize(),
-                toInputs(body.attributes())
+                toInputs(body.attributes()), body.story()
         );
     }
 
@@ -95,7 +97,7 @@ public class CatalogAdminController {
         return adminService.update(
                 id, body.name(), body.description(), body.price(),
                 body.collectionSlug(), body.editionSize(),
-                toInputs(body.attributes())
+                toInputs(body.attributes()), body.story()
         );
     }
 

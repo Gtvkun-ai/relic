@@ -884,6 +884,12 @@ function RelicApp({ auth, setAuth, expired }: { auth: AuthResult | null; setAuth
             <p className="eyebrow">{activeProduct.collection?.name || 'COLLECTIBLE'} · {activeReferenceProduct ? 'CURATED EDITION' : 'LIMITED EDITION'}</p>
             <h2>{activeProduct.name}</h2>
             {!activeReferenceProduct && activeProduct.description && <p>{activeProduct.description}</p>}
+            {activeProduct.story && (
+              <div className="product-story">
+                <p className="eyebrow">CÂU CHUYỆN &amp; NGUỒN GỐC</p>
+                <p>{activeProduct.story}</p>
+              </div>
+            )}
             <div className="detail-stats">
               <div><span>TỔNG PHÁT HÀNH</span><b>{activeProduct.editionSize ?? 12} ấn bản</b></div>
               <div><span>KHẢ DỤNG HIỆN TẠI</span><b>{stockFresh ? (activeStock ? `${activeStock.available} bản` : 'Chưa mở') : 'Đang đồng bộ'}</b></div>

@@ -53,6 +53,9 @@ public class Product {
     @Column(name = "edition_size")
     private Integer editionSize;
 
+    @Column(length = 4000)
+    private String story;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -73,7 +76,8 @@ public class Product {
             ProductStatus status,
             ProductCollection collection,
             boolean limitedEdition,
-            Integer editionSize
+            Integer editionSize,
+            String story
     ) {
         this.id = Objects.requireNonNull(id);
         this.slug = requireText(slug, "slug");
@@ -85,6 +89,7 @@ public class Product {
         this.collection = collection;
         this.limitedEdition = limitedEdition;
         this.editionSize = validateEditionSize(limitedEdition, editionSize);
+        this.story = normalizeStory(story);
     }
 
     public static Product active(
@@ -97,9 +102,23 @@ public class Product {
             boolean limitedEdition,
             Integer editionSize
     ) {
+        return active(slug, name, description, price, currency, collection, limitedEdition, editionSize, null);
+    }
+
+    public static Product active(
+            String slug,
+            String name,
+            String description,
+            BigDecimal price,
+            String currency,
+            ProductCollection collection,
+            boolean limitedEdition,
+            Integer editionSize,
+            String story
+    ) {
         return new Product(
                 UUID.randomUUID(), slug, name, description, price, currency,
-                ProductStatus.ACTIVE, collection, limitedEdition, editionSize
+                ProductStatus.ACTIVE, collection, limitedEdition, editionSize, story
         );
     }
 
@@ -116,6 +135,11 @@ public class Product {
 
     public void updateEditionSize(Integer editionSize) {
         this.editionSize = validateEditionSize(this.limitedEdition, editionSize);
+    }
+
+    /** Câu chuyện/nguồn gốc do người bán tự viết; tùy chọn (null/blank -> null, có thì trim, tối đa 4000 ký tự). */
+    public void updateStory(String story) {
+        this.story = normalizeStory(story);
     }
 
     public void archive() { this.status = ProductStatus.ARCHIVED; }
@@ -159,6 +183,17 @@ public class Product {
             throw new IllegalArgumentException("limited edition product requires editionSize > 0");
         }
         return editionSize;
+    }
+
+    private static String normalizeStory(String story) {
+        if (story == null || story.isBlank()) {
+            return null;
+        }
+        var trimmed = story.trim();
+        if (trimmed.length() > 4000) {
+            throw new IllegalArgumentException("story must not exceed 4000 characters");
+        }
+        return trimmed;
     }
 
     private static String requireText(String value, String field) {
@@ -206,6 +241,10 @@ public class Product {
 
     public Integer getEditionSize() {
         return editionSize;
+    }
+
+    public String getStory() {
+        return story;
     }
 
     public Instant getCreatedAt() {

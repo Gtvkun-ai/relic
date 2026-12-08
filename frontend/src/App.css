@@ -3610,6 +3610,27 @@ button:disabled {
   color: var(--vault-muted);
 }
 
+.product-story {
+  margin: 20px 0;
+  padding: 18px 20px;
+  border: 1px solid var(--vault-line);
+  border-left: 2px solid var(--vault-gold);
+  border-radius: 8px;
+  background: rgba(15, 15, 20, 0.72);
+}
+
+.product-story .eyebrow {
+  margin-bottom: 12px;
+}
+
+.product-story p:last-child {
+  margin: 0;
+  color: var(--vault-ivory);
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
 .detail-specs {
   margin: 20px 0;
   padding: 18px 20px;

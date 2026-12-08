@@ -23,6 +23,7 @@ export type CatalogProduct = {
   slug: string
   name: string
   description: string
+  story?: string | null
   price: number
   currency: string
   status: string

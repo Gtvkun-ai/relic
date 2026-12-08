@@ -219,7 +219,8 @@ public class CatalogQueryService {
                 product.getEditionSize(),
                 primaryImageUrl,
                 images,
-                attributes
+                attributes,
+                product.getStory()
         );
     }
 
