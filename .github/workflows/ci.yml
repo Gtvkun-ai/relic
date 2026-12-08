@@ -2,6 +2,7 @@ name: RELIC CI
 
 on:
   workflow_call:
+  workflow_dispatch:
   push:
     branches: [ master, main ]
   pull_request:
@@ -62,6 +63,10 @@ jobs:
         working-directory: frontend
         run: node --experimental-strip-types --test tests/session.test.mjs
 
+      - name: Vitest component unit tests
+        working-directory: frontend
+        run: npm run test:unit
+
       - name: Lint
         working-directory: frontend
         run: npm run lint
@@ -73,6 +78,37 @@ jobs:
       - name: Vite Build
         working-directory: frontend
         run: npm run build
+
+  frontend-e2e:
+    name: Frontend E2E (Playwright, manual/optional)
+    # Optional: chỉ chạy khi kích hoạt thủ công (workflow_dispatch). Không nằm trong đường CI
+    # bắt buộc và không yêu cầu backend đầy đủ đang chạy trong CI mặc định.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Playwright browsers
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E
+        working-directory: frontend
+        run: npm run test:e2e
 
 
   microservices:
