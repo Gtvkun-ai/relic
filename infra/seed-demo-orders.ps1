@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 #  Seed đơn hàng demo cho khu admin RELIC (chạy qua API thật)
 #  Tạo nhiều đơn ở các trạng thái: PENDING, CONFIRMED, CANCELLED
 #  → trang Admin Orders / Reports / Analytics có dữ liệu để demo.
@@ -7,14 +7,27 @@
 $ErrorActionPreference = "Stop"
 $base = "http://localhost:8080/api/v1"
 
-$products = @(
-  "0ce73ec0-4644-4449-a3ff-2d2f8bf97ead",  # Godzilla Minus One Poster
-  "cea86406-0cc3-40b7-9184-7fb16725d475",  # Ultraman vs Jirahs
-  "da17f625-e0b0-4fc1-a6df-a132d110794c",  # Street Fighter
-  "560f00d4-8ae4-4e8d-8622-d4d64f6ec999",  # Adventure Time
-  "d9a5d8bd-e35f-4672-9696-4a073ef4890c",  # Godzilla Hedorah
-  "e071a9ae-3f45-400e-b687-332fcf67be03"   # Ultraman 1966
+# Catalog seed (LocalCatalogDemoData) tạo product theo SLUG với UUID.randomUUID(),
+# nên không thể hardcode id. Resolve id động theo slug từ API public GET /products.
+$neededSlugs = @(
+  "godzilla-minus-one-poster",            # Godzilla Minus One Poster
+  "ultraman-vs-jirahs-poster",            # Ultraman vs Jirahs
+  "street-fighter-poster",                # Street Fighter
+  "adventure-time-poster-timed-edition",  # Adventure Time
+  "godzilla-hedorah-soft-vinyl-set",      # Godzilla Hedorah
+  "ultraman-soft-vinyl-1966"              # Ultraman 1966
 )
+
+$catalog = Invoke-RestMethod -Uri "$base/products?size=100&page=0" -Method Get -TimeoutSec 15
+$slugToId = @{}
+foreach ($item in $catalog.items) { $slugToId[$item.slug] = $item.id }
+
+$products = foreach ($slug in $neededSlugs) {
+  if (-not $slugToId.ContainsKey($slug)) {
+    throw "Seed khong tim thay slug '$slug' — hay seed catalog truoc (profile local)."
+  }
+  $slugToId[$slug]
+}
 
 # Admin token (để confirm/cancel)
 $admin = Invoke-RestMethod -Uri "$base/auth/login" -Method Post -ContentType "application/json" `
