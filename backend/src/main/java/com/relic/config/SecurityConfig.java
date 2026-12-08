@@ -31,6 +31,11 @@ import java.nio.charset.StandardCharsets;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    // Giá trị secret dev công khai trong application.yml (và infra/.env.example). Không phải secret mới;
+    // chỉ dùng để từ chối khởi động nếu profile triển khai quên override RELIC_JWT_SECRET.
+    static final String DEV_DEFAULT_JWT_SECRET =
+            "relic-dev-only-hs256-secret-change-this-before-deploy-2026";
+
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
@@ -97,12 +102,45 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecretKey jwtSecretKey(@Value("${relic.security.jwt.secret}") String rawSecret) {
+    SecretKey jwtSecretKey(
+            @Value("${relic.security.jwt.secret}") String rawSecret,
+            @Value("${spring.profiles.active:}") String activeProfiles
+    ) {
+        var profiles = activeProfiles == null || activeProfiles.isBlank()
+                ? new String[0]
+                : activeProfiles.split(",");
+        return buildJwtSecretKey(rawSecret, profiles);
+    }
+
+    // Package-visible để unit-test không cần Spring context (theo mẫu WebConfig.normalizeOrigins).
+    static SecretKey buildJwtSecretKey(String rawSecret, String[] activeProfiles) {
+        if (isDeployProfile(activeProfiles) && DEV_DEFAULT_JWT_SECRET.equals(rawSecret)) {
+            throw new IllegalStateException(
+                    "RELIC_JWT_SECRET must be overridden in non-local profiles (refusing to start with the public dev default)");
+        }
         var bytes = rawSecret.getBytes(StandardCharsets.UTF_8);
         if (bytes.length < 32) {
             throw new IllegalStateException("RELIC JWT secret must be at least 32 bytes for HS256");
         }
         return new SecretKeySpec(bytes, "HmacSHA256");
+    }
+
+    // local/test/empty được coi là nội bộ (profile test chạy toàn bộ suite với secret dev). Chỉ
+    // prod/staging mới là profile triển khai cần RELIC_JWT_SECRET riêng.
+    private static boolean isDeployProfile(String[] activeProfiles) {
+        if (activeProfiles == null) {
+            return false;
+        }
+        for (String profile : activeProfiles) {
+            if (profile == null) {
+                continue;
+            }
+            var name = profile.trim().toLowerCase(java.util.Locale.ROOT);
+            if (name.contains("prod") || name.contains("staging")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Bean
