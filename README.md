@@ -18,7 +18,7 @@ Nền tảng thương mại điện tử ấn bản giới hạn xây dựng the
   <img src="https://img.shields.io/badge/Spring%20Modulith-2.1.1-6DB33F?style=for-the-badge&logo=spring&logoColor=white" alt="Spring Modulith 2.1.1" />
   <img src="https://img.shields.io/badge/Spring%20AI-2.0.3-6DB33F?style=for-the-badge&logo=spring&logoColor=white" alt="Spring AI 2.0.3" />
   <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 17" />
-  <img src="https://img.shields.io/badge/Flyway-V1--V17-CC0200?style=for-the-badge&logo=flyway&logoColor=white" alt="Flyway V1-V17" />
+  <img src="https://img.shields.io/badge/Flyway-V1--V19-CC0200?style=for-the-badge&logo=flyway&logoColor=white" alt="Flyway V1-V19" />
 </p>
 
 <!-- Row 2: Distributed Systems, Cache, Payment & Reporting -->
@@ -36,7 +36,7 @@ Nền tảng thương mại điện tử ấn bản giới hạn xây dựng the
   <img src="https://img.shields.io/badge/React-19.2-61DAFB?style=for-the-badge&logo=react&logoColor=111111" alt="React 19" />
   <img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 6" />
   <img src="https://img.shields.io/badge/Vite-8.3-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite 8" />
-  <img src="https://img.shields.io/badge/Testcontainers-150%20Tests-25A162?style=for-the-badge&logo=docker&logoColor=white" alt="150 Tests" />
+  <img src="https://img.shields.io/badge/Testcontainers-162%20Tests-25A162?style=for-the-badge&logo=docker&logoColor=white" alt="162 Tests" />
   <img src="https://img.shields.io/badge/OpenTelemetry-Prometheus%20%2B%20Grafana-F46800?style=for-the-badge&logo=prometheus&logoColor=white" alt="Observability" />
   <img src="https://img.shields.io/badge/DevSecOps-CodeQL%20%2B%20Trivy-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="DevSecOps" />
 </p>
@@ -61,7 +61,7 @@ Nền tảng thương mại điện tử ấn bản giới hạn xây dựng the
 
 | Môi trường | Link | Vai trò |
 | :--- | :--- | :--- |
-| **🖥️ Production (VPS Azure)** | **[relic-85-211-248-166.sslip.io](https://relic-85-211-248-166.sslip.io)** | Full 13 dịch vụ (Core + 3 microservice + Postgres×3 + Redis + RabbitMQ + Kafka + Mailpit) trên 1 VM Ubuntu, HTTPS 24/7 |
+| **🖥️ Production (VPS Azure)** | **[relic-85-211-248-166.sslip.io](https://relic-85-211-248-166.sslip.io)** | Full 13 dịch vụ (Core + 3 bounded context đóng gói thành 2 service triển khai `ai` + `worker` (worker chạy notification & analytics) + Postgres×3 + Redis + RabbitMQ + Kafka + Mailpit) trên 1 VM Ubuntu, HTTPS 24/7 |
 | **📑 API Docs (Swagger)** | [/swagger-ui.html](https://relic-85-211-248-166.sslip.io/swagger-ui.html) | Tài liệu OpenAPI 3 tương tác, có nút Authorize dán JWT |
 | **🌍 Frontend Edge (Cloudflare Pages)** | [relic-vn.pages.dev](https://relic-vn.pages.dev) | Build tĩnh React trên CDN toàn cầu (dual-domain) |
 | **🔌 Backend API (Named Tunnel + domain)** | [api.relic-vn.de5.net](https://api.relic-vn.de5.net/api/v1/health) | Cloudflare Named Tunnel + custom domain cho Core API |
@@ -80,7 +80,7 @@ Nền tảng thương mại điện tử ấn bản giới hạn xây dựng the
 - **Không bao giờ bán quá số lượng (Zero Oversell):** Khóa policy theo thứ tự UUID chống deadlock, `Optimistic Lock (@Version)` + `CHECK (reserved <= on_hand)` tại PostgreSQL, tự động hủy giữ chỗ sau 15 phút nếu không thanh toán.
 - **Thanh toán an toàn cấp ngân hàng:** Chính sách `Single-Attempt` cho VNPay Sandbox, chỉ chốt đơn qua **IPN có chữ ký HMAC-SHA512** hoặc **QueryDR đối soát định kỳ** (tuyệt đối không tin `returnUrl` từ trình duyệt).
 - **Chịu lỗi toàn diện (Graceful Degradation):** Redis Cache **fail-open** về PostgreSQL; RabbitMQ & Kafka dùng **Transactional Outbox** (`FOR UPDATE SKIP LOCKED`); dịch vụ AI (**Spring AI `ChatClient`**) xoay vòng đa API key + **Resilience4j CircuitBreaker**, tự rơi về chế độ lọc `FILTER` khi quá tải.
-- **Tiến hóa mượt từ Modular Monolith sang Microservices:** Core giữ ACID bằng **Spring Modulith** (kiểm biên tự động), tách 3 microservice (`notification-service`, `analytics-service`, `ai-service`) với **Database-per-Service**.
+- **Tiến hóa mượt từ Modular Monolith sang Microservices:** Core giữ ACID bằng **Spring Modulith** (kiểm biên tự động), tách **3 bounded context** (notification, analytics, ai) đóng gói thành **2 service triển khai**: `ai` + `worker` (worker chạy notification & analytics) với **Database-per-Service**.
 
 ---
 
@@ -122,7 +122,7 @@ flowchart LR
         Dashboard["Admin Dashboard · JasperReports"]
     end
 
-    Core --> PG[("PostgreSQL 17 · Flyway V1-V17")]
+    Core --> PG[("PostgreSQL 17 · Flyway V1-V19")]
     Core -.->|Read Cache · Fail-Open| Redis[("Redis 8")]
     Core -->|Outbox Worker| RMQ[["RabbitMQ 4 (Notice)"]]
     Core -->|Outbox SKIP LOCKED| Kafka[["Apache Kafka (Analytics)"]]
@@ -146,7 +146,7 @@ flowchart LR
 |---|---|
 | **Core Backend** | Java 21, Spring Boot `4.1.1`, Spring Modulith `2.1.1`, Spring Web MVC, Spring Data JPA, Spring Validation |
 | **Security & Auth** | Spring Security OAuth2 Resource Server (Stateless JWT `HS256`), Google ID Token Verification, `@PreAuthorize` RBAC (`CUSTOMER`, `MERCHANT`, `ADMIN`), Constant-time Service Token (`MessageDigest.isEqual`) |
-| **Database & Migration** | PostgreSQL 17 (`postgres:17-alpine`), Flyway (`V1` → `V17`), Database-per-Service (`relic`, `relic_notification`, `relic_analytics`) |
+| **Database & Migration** | PostgreSQL 17 (`postgres:17-alpine`), Flyway (`V1` → `V19`), Database-per-Service (`relic`, `relic_notification`, `relic_analytics`) |
 | **Cache & Messaging** | Redis 8 (Typed Jackson JSON Serializer, SHA-256 Search Key, Fail-Open), RabbitMQ 4 (Publisher Confirms), Apache Kafka (Partition Key `productId`), Transactional Outbox |
 | **AI Microservice** | **Spring AI `2.0.3`** (`spring-ai-starter-model-openai` — `OpenAiChatModel` + `ChatClient` per-key + `NoOpTemplateRenderer`), Gemini 2.5 Flash (`reasoning_effort=none`), `KeyRotator` đa key, Resilience4j CircuitBreaker `2.3.0` |
 | **Query, Payment & PDF** | Spring GraphQL (Admin Catalog Read-Model + Depth/Page Limits), VNPay Gateway `2.1.0` (`HMAC-SHA512`, IPN, QueryDR), VietQR (`vietqr 1.2.0`), JasperReports `7.0.6` (PDF Unicode) |
@@ -249,7 +249,7 @@ relic/
 │   │   ├── dashboard/              # Read-only Admin Dashboard Summary API
 │   │   ├── reporting/              # JasperReports 7 PDF engine
 │   │   └── config/                 # SecurityConfig, Resilience4j RemoteCallGuard, GraphQL Limits
-│   └── src/main/resources/db/migration/   # Flyway V1 -> V17
+│   └── src/main/resources/db/migration/   # Flyway V1 -> V19
 ├── services/
 │   ├── ai/                         # AI Microservice (:8083) — Spring AI 2.0.3 ChatClient + KeyRotator
 │   └── worker/                     # Distributed Workers — Notification (:8081) & Analytics (:8082)
@@ -301,7 +301,7 @@ Xem hướng dẫn chi tiết nạp biến môi trường PowerShell, thiết l�
 
 > 🔗 **Live:** [`https://relic-85-211-248-166.sslip.io`](https://relic-85-211-248-166.sslip.io) · Swagger: [`/swagger-ui.html`](https://relic-85-211-248-166.sslip.io/swagger-ui.html)
 
-- Toàn bộ **13 dịch vụ** (Core + 3 microservice + PostgreSQL×3 + Redis + RabbitMQ + Kafka + Mailpit) chạy bằng Docker Compose trên **1 VM Azure (Ubuntu, ~2.4/8 GB RAM)**.
+- Toàn bộ **13 dịch vụ** (Core + 3 bounded context đóng gói thành 2 service triển khai `ai` + `worker` (worker chạy notification & analytics) + PostgreSQL×3 + Redis + RabbitMQ + Kafka + Mailpit) chạy bằng Docker Compose trên **1 VM Azure (Ubuntu, ~2.4/8 GB RAM)**.
 - HTTPS tự động qua `sslip.io` + reverse proxy TLS; frontend tĩnh và API cùng domain (nginx proxy `/api/`).
 - **VNPay Sandbox IPN thật** gọi trực tiếp về domain HTTPS công khai → đơn tự chốt `SUCCEEDED → CONFIRMED` + cấp COA.
 - **Spring AI** xoay 9 Gemini key; Google Sign-In cấu hình Authorized Origin cho domain VPS.
@@ -322,6 +322,7 @@ RELIC cũng được thiết kế sẵn cho mô hình triển khai tách biệt 
 ## 🧪 9. Kiểm thử tự động & DevSecOps
 
 ### Chạy kiểm thử cục bộ
+> Badge "162 Tests" là tổng số phương thức `@Test` trên toàn repo; các con số 136/14 dưới đây là số test chạy theo từng profile/module.
 ```powershell
 # 1. Core Backend (136 tests — Testcontainers PostgreSQL 17, Redis 8, RabbitMQ 4, Kafka + Spring Modulith)
 cmd /c "backend\mvnw.cmd -f backend\pom.xml test"
@@ -370,7 +371,7 @@ npm run test:e2e
 1. **Ranh giới module nghiêm ngặt:** Không import Entity/Repository của module khác; giao tiếp qua public interface (`CatalogProducts`, `InventoryOperations`, `IdentityContext`, `IdentityEmailDirectory`, `OrderPayments`) và kiểm chứng tự động bằng `ModularArchitectureTest`.
 2. **PostgreSQL là nguồn sự thật duy nhất:** Redis chỉ phục vụ read-model storefront; mọi giao dịch giá và tồn kho đều đối chiếu trực tiếp PostgreSQL.
 3. **Không gọi HTTP/Broker khi đang giữ khóa DB:** Notification và Analytics đi qua Transactional Outbox; QueryDR VNPay commit claim trước khi gọi HTTP.
-4. **Flyway bất biến:** Không sửa migration đã phát hành; mọi thay đổi schema tạo file `V<next>__*.sql` mới (hiện đến `V17`).
+4. **Flyway bất biến:** Không sửa migration đã phát hành; mọi thay đổi schema tạo file `V<next>__*.sql` mới (hiện đến `V19`).
 5. **Tiền tệ & Thời gian chuẩn:** Tiền dùng `BigDecimal` và không bao giờ cộng lẫn nhiều loại tiền tệ; mọi mốc thời gian dùng `Instant` (UTC).
 6. **Không tin đầu vào phía Client hay đầu ra tự do từ LLM:** Mọi quyền hạn kiểm soát bằng `@PreAuthorize` ở tầng Service; mọi UUID do AI đề xuất phải qua 2 lớp đối chiếu danh sách ứng viên gốc.
 7. **Không rò rỉ bí mật:** Mọi secret (`JWT`, `VNPay`, `RELIC_AI_KEYS`, `DB`) chỉ truyền qua biến môi trường, không lưu trong mã nguồn hay biến `VITE_*`.
