@@ -13,6 +13,9 @@ frontend/.vite/
 .env.*
 !.env.example
 
+# sectest kit: generated at runtime, holds live (15min) tokens — never commit
+.agents/tasks/sectest/.env.local.bat
+
 # IDE and OS
 .idea/
 *.iml

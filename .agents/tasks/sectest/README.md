@@ -114,6 +114,80 @@ python failopen_abuse.py --customer-token <JWT> --product-id <UUID>
 Mỗi script in marker `[+]` (phòng thủ giữ vững) và `[!]` (phát hiện điểm yếu)
 để tiện chụp màn hình đưa vào báo cáo.
 
+## Chạy nhanh (Windows)
+
+Thay vì tự lấy token / productId / orderId rồi dán vào từng lệnh, dùng
+`bootstrap.py` để tự chuẩn bị, rồi `run-all.bat` (hoặc `run-all.ps1`) để chạy cả
+7 script theo thứ tự, **dừng (`pause`) giữa mỗi bước** để bạn đọc/chụp kết quả.
+Tất cả vẫn **CHỈ trỏ vào `http://localhost:8080`** (guard `_guard.py` từ chối host khác).
+
+### `bootstrap.py` làm gì
+
+```bat
+python bootstrap.py                 REM 4 tài khoản CUSTOMER + chọn sản phẩm + tạo 1 đơn PENDING
+python bootstrap.py --accounts 6    REM nhiều token hơn cho race test
+python bootstrap.py --no-order      REM bỏ bước tạo đơn PENDING
+```
+
+- Đăng ký (hoặc đăng nhập nếu đã có) các tài khoản `sectest+1@relic.local` …
+  `sectest+N@relic.local` qua `POST /api/v1/auth/register` rồi `POST /api/v1/auth/login`,
+  lấy `accessToken` trong JSON (`IdentityModels.AuthResult`).
+- Lấy catalog `GET /api/v1/products?size=50`, **ưu tiên sản phẩm limited-edition có
+  `editionSize` nhỏ nhất** (gần "tồn kho thấp" nhất mà summary công khai cho biết),
+  nếu không có thì lấy sản phẩm ACTIVE đầu tiên. In `productId` + `slug`.
+- (Tùy chọn) tạo 1 đơn PENDING cho `payment_forge.py`: `POST /api/v1/cart/items`
+  rồi `POST /api/v1/orders/checkout`, lấy `orderId` + `subtotal`
+  (`OrderingModels.OrderView`). Nếu bước này lỗi (hết hàng / drop chưa mở / giỏ
+  rỗng) thì bỏ qua kèm thông báo, không crash.
+
+### `.env.local.bat` chứa gì
+
+`bootstrap.py` ghi ra file `.env.local.bat` (dạng `set SECTEST_...`) để `.bat`
+`call` hoặc `.ps1` nạp:
+
+```bat
+set SECTEST_TOKEN1=<JWT>      REM ... tới SECTEST_TOKEN4 (nhiều token cho race)
+set SECTEST_PRODUCT_ID=<UUID>
+set SECTEST_SLUG=<slug>
+set SECTEST_ORDER_ID=<UUID>   REM chỉ có khi tạo được đơn PENDING
+set SECTEST_AMOUNT=<VND>      REM subtotal của đơn PENDING
+```
+
+> ⚠ `.env.local.bat` chứa **token sống (hết hạn ~15 phút)** → **KHÔNG commit**.
+> File đã được thêm vào `.gitignore` của repo (`.agents/tasks/sectest/.env.local.bat`).
+> Token hết hạn thì chỉ cần chạy lại `bootstrap.py`.
+
+### Chạy cả bộ
+
+```bat
+REM Command Prompt / batch:
+run-all.bat            REM bỏ qua pip install
+run-all.bat /deps      REM chạy pip install -r requirements.txt trước
+```
+
+```powershell
+# PowerShell (một số bạn quen PowerShell hơn):
+.\run-all.ps1          # bỏ qua pip install
+.\run-all.ps1 -Deps    # chạy pip install trước
+```
+
+Cả hai: in banner localhost-only → kiểm tra có `python` → (tùy chọn) cài
+dependencies → chạy `bootstrap.py` → nạp biến → chạy lần lượt 7 script với đúng
+cờ (dùng biến env), **dừng giữa mỗi bước**. Nếu một biến còn trống thì bỏ qua
+script đó kèm thông báo rõ ràng thay vì chạy lệnh hỏng.
+
+### Bạn vẫn phải tự đặt tay
+
+- **`SECTEST_STOCK`** — catalog summary **không** lộ tồn kho còn lại, nên runner
+  để tạm placeholder `3`. Trước khi diễn giải kết quả `race_oversell.py`, hãy đặt
+  đúng số tồn kho thật (xem qua admin inventory / GraphQL admin / `/api/v1/admin/products`
+  với tài khoản ADMIN/MERCHANT): `set SECTEST_STOCK=<số thật>` (batch) hoặc
+  `$env:SECTEST_STOCK = '<số thật>'` (PowerShell).
+- **`SECTEST_ORDER_ID` / `SECTEST_AMOUNT`** — nếu `bootstrap.py` không tạo được
+  đơn PENDING (hết hàng / drop chưa mở), đặt tay nếu muốn chạy `payment_forge.py`.
+- **`--hash-secret`** của `payment_forge.py` (biến thể "ký đúng nhưng sai số tiền")
+  là tùy chọn và không nạp tự động; truyền tay nếu cần.
+
 ## Endpoint thật đã xác minh (từ source backend)
 
 Tất cả path dùng base `/api/v1`, xác minh trực tiếp từ controller/service trong
