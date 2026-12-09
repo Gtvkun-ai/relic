@@ -59,7 +59,7 @@ def collect_legit_ids(base: str) -> set[str]:
     while page < 100:
         try:
             r = requests.get(base + "/api/v1/products",
-                             params={"page": page, "size": 50}, timeout=TIMEOUT)
+                             params={"page": page, "size": 48}, timeout=TIMEOUT)
             if r.status_code != 200:
                 break
             body = r.json()

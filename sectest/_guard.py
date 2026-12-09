@@ -5,6 +5,7 @@ LOCAL-ONLY: các công cụ này chỉ để kiểm thử RELIC chạy trên má
 """
 from __future__ import annotations
 
+import os
 import sys
 from urllib.parse import urlparse
 
@@ -47,4 +48,6 @@ def require_localhost(base_url: str) -> str:
 
 
 def print_banner() -> None:
+    if os.environ.get("SECTEST_QUIET_BANNER") == "1":
+        return
     print(BANNER)

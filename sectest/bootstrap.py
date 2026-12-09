@@ -88,36 +88,42 @@ def _extract_token(resp: requests.Response) -> str | None:
     return token if isinstance(token, str) and token else None
 
 
-def pick_product(base: str) -> dict | None:
-    """Lay catalog va chon 1 san pham ACTIVE (uu tien limited-edition/editionSize nho)."""
+def fetch_active_products(base: str) -> list[dict]:
+    """Lay danh sach san pham ACTIVE (uu tien limited-edition editionSize nho truoc)."""
     try:
-        r = requests.get(base + "/api/v1/products", params={"size": 50}, timeout=TIMEOUT)
+        r = requests.get(base + "/api/v1/products", params={"size": 48}, timeout=TIMEOUT)
         r.raise_for_status()
         body = r.json()
     except (requests.RequestException, ValueError) as exc:
         print(f"[!] Khong lay duoc catalog: {exc}")
-        return None
+        return []
 
     items = [p for p in body.get("items", []) if p.get("id")]
     if not items:
         print("[!] Catalog rong — khong co san pham de chon.")
-        return None
+        return []
 
     active = [p for p in items if str(p.get("status", "")).upper() == "ACTIVE"] or items
+    limited = sorted(
+        [p for p in active if p.get("limitedEdition") and p.get("editionSize")],
+        key=lambda p: p["editionSize"],
+    )
+    others = [p for p in active if p not in limited]
+    return limited + others
 
-    # Uu tien limited-edition co editionSize nho nhat (gan voi 'ton kho thap' nhat
-    # ma summary cong khai cho biet); neu khong co thi lay san pham active dau tien.
-    limited = [p for p in active if p.get("limitedEdition") and p.get("editionSize")]
-    if limited:
-        chosen = min(limited, key=lambda p: p["editionSize"])
-    else:
-        chosen = active[0]
-    return chosen
+
+def pick_product(base: str) -> dict | None:
+    products = fetch_active_products(base)
+    return products[0] if products else None
 
 
 def create_pending_order(base: str, token: str, product_id: str) -> dict | None:
-    """Them 1 san pham vao gio roi checkout -> tra OrderView (orderId, subtotal)."""
+    """Xoa gio cu, them 1 san pham vao gio roi checkout -> tra OrderView (orderId, subtotal)."""
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    try:
+        requests.delete(base + "/api/v1/cart", headers=headers, timeout=TIMEOUT)
+    except requests.RequestException:
+        pass
     try:
         cart = requests.post(
             base + "/api/v1/cart/items", headers=headers,
@@ -207,8 +213,22 @@ def main() -> int:
         env[f"SECTEST_TOKEN{idx}"] = token
     print(f"\n[i] Lay duoc {len(tokens)} token.")
 
-    # 2) San pham.
-    product = pick_product(base)
+    # 2) San pham & 3) Don PENDING (tu thu san pham ke tiep neu san pham dau het hang/vuot gioi han).
+    candidates = fetch_active_products(base)
+    product = candidates[0] if candidates else None
+    order = None
+    if not args.no_order and candidates:
+        for cand in candidates[:10]:
+            attempt = create_pending_order(base, tokens[0], str(cand["id"]))
+            if attempt:
+                product = cand
+                order = attempt
+                break
+    elif args.no_order:
+        print("[i] Bo qua tao don PENDING (--no-order).")
+    else:
+        print("[i] Bo qua tao don PENDING: khong chon duoc san pham.")
+
     if product:
         env["SECTEST_PRODUCT_ID"] = str(product["id"])
         env["SECTEST_SLUG"] = str(product.get("slug", ""))
@@ -221,18 +241,11 @@ def main() -> int:
               "cho race_oversell.py (kiem tra qua admin inventory / GraphQL admin "
               "hoac /api/v1/admin/products voi tai khoan ADMIN/MERCHANT).")
 
-    # 3) Don PENDING (tuy chon).
-    if args.no_order:
-        print("[i] Bo qua tao don PENDING (--no-order).")
-    elif not product:
-        print("[i] Bo qua tao don PENDING: khong chon duoc san pham.")
-    else:
-        order = create_pending_order(base, tokens[0], str(product["id"]))
-        if order:
-            if order.get("orderId"):
-                env["SECTEST_ORDER_ID"] = str(order["orderId"])
-            if order.get("subtotal") is not None:
-                env["SECTEST_AMOUNT"] = str(order["subtotal"])
+    if order:
+        if order.get("orderId"):
+            env["SECTEST_ORDER_ID"] = str(order["orderId"])
+        if order.get("subtotal") is not None:
+            env["SECTEST_AMOUNT"] = str(int(round(float(order["subtotal"]))))
 
     # 4) Ghi file + in ra.
     write_env_file(ENV_FILE, env)

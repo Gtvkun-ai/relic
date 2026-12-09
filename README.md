@@ -111,8 +111,9 @@ flowchart LR
     User(["Người dùng / Admin"]) -->|HTTPS Domain 1| CF["Cloudflare Edge / Frontend Static (React 19 + Vite 8)"]
     CF -->|HTTPS Domain 2 · REST / GraphQL + Bearer JWT| Proxy["VPS Reverse Proxy (TLS)"]
     Proxy --> Core["Core Backend · Spring Boot 4.1 + Modulith (:8080)"]
+    Core --- CoreModules
 
-    subgraph CoreModules["Core Modular Monolith (10 Bounded Modules)"]
+    subgraph CoreModules["Core Modular Monolith (Bounded Modules)"]
         Catalog["Catalog · Drops · COA"]
         Inventory["Inventory (@Version Lock)"]
         Cart["Cart"]
@@ -135,7 +136,7 @@ flowchart LR
 
     AI -->|Per-Key ChatClient + KeyRotator| Gemini["Gemini 2.5 Flash (OpenAI Compat)"]
 
-    Core -.->|/actuator/prometheus + OTLP| Obs["Prometheus + Grafana + Alerts"]
+    Core -.->|/actuator/prometheus + OTLP| Obs["Prometheus + Grafana + Jaeger"]
 ```
 
 ---

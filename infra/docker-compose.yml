@@ -112,12 +112,12 @@ services:
       start_period: 5s
 
   # SMTP giả lập cho demo Spring Email; không gửi email ra Internet.
+  # Cổng SMTP 1025 chỉ dùng nội bộ Docker (mailpit:1025); chỉ publish cổng Web UI 8025 ra host.
   mailpit:
     image: axllent/mailpit:latest
     container_name: relic-mailpit
     profiles: [mail]
     ports:
-      - "${MAILPIT_SMTP_PORT:-1025}:1025"
       - "${MAILPIT_WEB_PORT:-8025}:8025"
 
   # Chạy toàn bộ backend & frontend trong Docker với:

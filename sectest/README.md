@@ -154,7 +154,7 @@ set SECTEST_AMOUNT=<VND>      REM subtotal của đơn PENDING
 ```
 
 > ⚠ `.env.local.bat` chứa **token sống (hết hạn ~15 phút)** → **KHÔNG commit**.
-> File đã được thêm vào `.gitignore` của repo (`.agents/tasks/sectest/.env.local.bat`).
+> File đã được thêm vào `.gitignore` của repo (`sectest/.env.local.bat`).
 > Token hết hạn thì chỉ cần chạy lại `bootstrap.py`.
 
 ### Chạy cả bộ

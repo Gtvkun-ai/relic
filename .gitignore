@@ -14,7 +14,8 @@ frontend/.vite/
 !.env.example
 
 # sectest kit: generated at runtime, holds live (15min) tokens — never commit
-.agents/tasks/sectest/.env.local.bat
+sectest/.env.local.bat
+sectest/__pycache__/
 
 # IDE and OS
 .idea/
