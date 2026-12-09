@@ -107,36 +107,40 @@ Nền tảng thương mại điện tử ấn bản giới hạn xây dựng the
 ## 🏛 2. Kiến trúc hệ thống
 
 ```mermaid
-flowchart LR
-    User(["Người dùng / Admin"]) -->|HTTPS Domain 1| CF["Cloudflare Edge / Frontend Static (React 19 + Vite 8)"]
-    CF -->|HTTPS Domain 2 · REST / GraphQL + Bearer JWT| Proxy["VPS Reverse Proxy (TLS)"]
-    Proxy --> Core["Core Backend · Spring Boot 4.1 + Modulith (:8080)"]
-    Core --- CoreModules
+flowchart TB
+    classDef edge fill:#1e293b,stroke:#64748b,color:#f8fafc
+    classDef core fill:#422006,stroke:#d97706,color:#fef3c7
+    classDef data fill:#0f172a,stroke:#38bdf8,color:#e0f2fe
+    classDef svc fill:#052e16,stroke:#22c55e,color:#dcfce7
+    classDef obs fill:#2e1065,stroke:#a855f7,color:#f3e8ff
 
-    subgraph CoreModules["Core Modular Monolith (Bounded Modules)"]
-        Catalog["Catalog · Drops · COA"]
-        Inventory["Inventory (@Version Lock)"]
-        Cart["Cart"]
-        Ordering["Ordering · Outbox · Expiry Job"]
-        Identity["Identity (JWT · Google · RBAC)"]
-        Payment["Payment (VNPay IPN · QueryDR)"]
-        Dashboard["Admin Dashboard · JasperReports"]
+    User(["Người dùng / Admin"]):::edge --> FE["Frontend · React 19 + Vite 8<br/>(Cloudflare Pages / Nginx :5173)"]:::edge
+    FE -->|REST · GraphQL · JWT| Proxy["VPS Reverse Proxy (TLS)"]:::edge
+    Proxy --> Core
+
+    subgraph Core["Core Backend · Spring Boot 4.1 + Spring Modulith (:8080)"]
+        direction LR
+        M1["Catalog · Drops · COA<br/>Inventory (@Version Lock)"]:::core
+        M2["Cart · Ordering · Outbox<br/>Expiry Job (15m)"]:::core
+        M3["Identity (JWT · Google · RBAC)<br/>Payment (VNPay IPN · QueryDR)"]:::core
+        M4["Admin Dashboard<br/>JasperReports PDF"]:::core
     end
 
-    Core --> PG[("PostgreSQL 17 · Flyway V1-V19")]
-    Core -.->|Read Cache · Fail-Open| Redis[("Redis 8")]
-    Core -->|Outbox Worker| RMQ[["RabbitMQ 4 (Notice)"]]
-    Core -->|Outbox SKIP LOCKED| Kafka[["Apache Kafka (Analytics)"]]
-    Core -->|Resilience4j CB + Service Token| AI["AI Service · Spring AI 2.0 (:8083)"]
+    Core --> PG[("PostgreSQL 17<br/>Flyway V1–V19")]:::data
+    Core -.->|Read Cache · Fail-Open| Redis[("Redis 8")]:::data
+    Core -->|Outbox| RMQ[["RabbitMQ 4"]]:::data
+    Core -->|Outbox · SKIP LOCKED| Kafka[["Apache Kafka"]]:::data
+    Core -.->|Circuit Breaker + Token| AI["AI Service (:8083)<br/>Spring AI · 9 Keys"]:::svc
+    Core -.->|OTLP · Metrics| Obs["Prometheus · Grafana<br/>Jaeger"]:::obs
 
-    RMQ --> Notif["Notification Service (:8081)"] --> NotifDB[("notification-db")]
-    Notif --> Mail["SMTP / Mailpit (:8025)"]
+    RMQ --> Notif["Notification Service (:8081)"]:::svc
+    Notif --> NotifDB[("notification-db")]:::data
+    Notif --> Mail["SMTP / Mailpit (:8025)"]:::svc
 
-    Kafka --> Ana["Analytics Service (:8082)"] --> AnaDB[("analytics-db")]
+    Kafka --> Ana["Analytics Service (:8082)"]:::svc
+    Ana --> AnaDB[("analytics-db")]:::data
 
-    AI -->|Per-Key ChatClient + KeyRotator| Gemini["Gemini 2.5 Flash (OpenAI Compat)"]
-
-    Core -.->|/actuator/prometheus + OTLP| Obs["Prometheus + Grafana + Jaeger"]
+    AI -->|OpenAI Compat| Gemini["Gemini 2.5 Flash"]:::svc
 ```
 
 ---
